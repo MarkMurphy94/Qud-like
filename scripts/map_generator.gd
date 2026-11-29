@@ -783,6 +783,10 @@ func build_castle(seed_value: int) -> void:
 				grass.append(cell)
 	_paint_surface(ground, grass, "grass")
 	_paint_surface(ground, yard, "dirt")
+	for surface in terrain_cells:
+		terrain_cells[surface].clear()
+	terrain_cells["grass"].append_array(grass)
+	terrain_cells["dirt"].append_array(yard)
 
 	# Floor under each whole building, walls included, so gaps in the wall art
 	# read as flooring.
@@ -813,6 +817,21 @@ func build_castle(seed_value: int) -> void:
 					if not doors.is_empty():
 						var door: Dictionary = doors[_cell_hash(cell) % doors.size()]
 						structures_exterior.set_cell(cell, door["source_id"], door["atlas"])
+
+	# Trees stay outside the curtain wall, with a strip of clear ground around it.
+	var walled := castle.curtain.grow(2)
+	for y in range(walled.position.y, walled.end.y):
+		for x in range(walled.position.x, walled.end.x):
+			building_clear_cells[Vector2i(x, y)] = true
+	var feature_rng := RandomNumberGenerator.new()
+	feature_rng.seed = seed_value ^ 0x7EA7F00D
+	add_terrain_features(feature_rng)
+	add_foliage()
+	# Tufts and rocks only on open ground: the yard and outside the walls.
+	for cell: Vector2i in terrain_features.get_used_cells():
+		var c := castle.get_cell(cell)
+		if c != CastleGenerator.YARD and c != CastleGenerator.VOID:
+			terrain_features.erase_cell(cell)
 
 	for i in castle.buildings.size():
 		var rect := castle.buildings[i]
