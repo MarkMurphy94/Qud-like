@@ -1480,9 +1480,16 @@ func layer_named(layer_name: String) -> TileMapLayer:
 			return null
 
 func add_decor_exterior(placed_buildings: Array) -> void:
-	var all_tiles: Array = _prop_pool(false)
-	if all_tiles.is_empty():
-		return
+	var all_tiles: Array = []
+	var spread_pools: Dictionary = {}
+	for entry in _prop_pool(false):
+		var spread: String = entry.get("spread", Layout.SPREAD_SCATTER)
+		if spread == Layout.SPREAD_SCATTER:
+			all_tiles.append(entry)
+		else:
+			if not spread_pools.has(spread):
+				spread_pools[spread] = []
+			spread_pools[spread].append(entry)
 
 	# The roguelike catalog does not carry per-tile tags; use the same pool for
 	# border and open placement bands.
@@ -1492,6 +1499,10 @@ func add_decor_exterior(placed_buildings: Array) -> void:
 	var decor_rng := RandomNumberGenerator.new()
 	decor_rng.seed = current_map_seed ^ 0xBADC0FFE
 	var used_cells: Dictionary = {}
+
+	# Before the scatter, so the centre and the group's patch are still clear.
+	_place_town_center_prop(spread_pools.get(Layout.SPREAD_TOWN_CENTER, []), placed_buildings, decor_rng, used_cells)
+	_place_prop_cluster(spread_pools.get(Layout.SPREAD_CLUSTER, []), placed_buildings, decor_rng, used_cells)
 
 	for building in placed_buildings:
 		var bpos: Vector2i = building["pos"]
@@ -1560,6 +1571,101 @@ func add_decor_exterior(placed_buildings: Array) -> void:
 					for edy in esize.y:
 						for edx in esize.x:
 							used_cells[cell + Vector2i(edx, edy)] = true
+
+## Odds a map gets one group of "cluster" props, and how many stand in it.
+const PROP_CLUSTER_CHANCE := 0.3
+const PROP_CLUSTER_SIZE := Vector2i(2, 4)
+## How far from the middle of the settlement a town-centre prop may stand.
+const TOWN_CENTER_SEARCH_RADIUS := 8
+
+## One prop from `pool` on the free cell nearest the middle of a settlement's
+## buildings. Settlements only, so hamlets and camps never get one.
+func _place_town_center_prop(pool: Array, placed_buildings: Array, rng: RandomNumberGenerator, used_cells: Dictionary) -> void:
+	if pool.is_empty() or placed_buildings.is_empty():
+		return
+	if map_template == null or map_template.map_type != MapConfig.MapType.SETTLEMENT:
+		return
+	var sum := Vector2.ZERO
+	for building in placed_buildings:
+		sum += Vector2(building["pos"]) + Vector2(building["size"]) * 0.5
+	var centre := Vector2i((sum / placed_buildings.size()).round())
+	var keep_out := _building_keep_out(placed_buildings)
+	var entry: Dictionary = _pick_weighted(pool, rng)
+
+	var candidates: Array[Vector2i] = []
+	var r := TOWN_CENTER_SEARCH_RADIUS
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			candidates.append(centre + Vector2i(dx, dy))
+	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return (a - centre).length_squared() < (b - centre).length_squared())
+	for cell in candidates:
+		if _exterior_prop_fits(cell, entry["size"], used_cells, keep_out):
+			_paint_exterior_prop(cell, entry, used_cells)
+			return
+
+
+## Now and then, a small group of props from `pool` in open ground a few tiles
+## out from one of the buildings, laid in rows with a tile between each.
+func _place_prop_cluster(pool: Array, placed_buildings: Array, rng: RandomNumberGenerator, used_cells: Dictionary) -> void:
+	if pool.is_empty() or placed_buildings.is_empty() or rng.randf() >= PROP_CLUSTER_CHANCE:
+		return
+	var count := rng.randi_range(PROP_CLUSTER_SIZE.x, PROP_CLUSTER_SIZE.y)
+	var keep_out := _building_keep_out(placed_buildings)
+	for _attempt in 12:
+		var building: Dictionary = placed_buildings[rng.randi() % placed_buildings.size()]
+		var rect := Rect2i(building["pos"], building["size"]).grow(rng.randi_range(3, 6))
+		var anchor := Vector2i(
+			rng.randi_range(rect.position.x, rect.end.x - 1),
+			rng.randi_range(rect.position.y, rect.end.y - 1))
+		var spots: Array[Vector2i] = []
+		var entries: Array[Dictionary] = []
+		for i in count:
+			var entry: Dictionary = _pick_weighted(pool, rng)
+			var cell := anchor + Vector2i((i % 3) * 2, (i / 3) * 2)
+			if not _exterior_prop_fits(cell, entry["size"], used_cells, keep_out):
+				break
+			spots.append(cell)
+			entries.append(entry)
+		if spots.size() < count:
+			continue
+		for i in spots.size():
+			_paint_exterior_prop(spots[i], entries[i], used_cells)
+		return
+
+
+## Each building's footprint plus a one-tile margin, so a placed prop never
+## blocks a doorway or hugs a wall.
+func _building_keep_out(placed_buildings: Array) -> Array[Rect2i]:
+	var rects: Array[Rect2i] = []
+	for building in placed_buildings:
+		rects.append(Rect2i(building["pos"], building["size"]).grow(1))
+	return rects
+
+
+func _exterior_prop_fits(cell: Vector2i, size: Vector2i, used_cells: Dictionary, keep_out: Array[Rect2i]) -> bool:
+	for dy in size.y:
+		for dx in size.x:
+			var c := cell + Vector2i(dx, dy)
+			if c.x < 0 or c.y < 0 or c.x >= WIDTH or c.y >= HEIGHT or used_cells.has(c):
+				return false
+			for rect in keep_out:
+				if rect.has_point(c):
+					return false
+			for layer: TileMapLayer in [road, structures_exterior, structures_interior, foliage, terrain_features]:
+				if layer.get_cell_source_id(c) != -1:
+					return false
+	return true
+
+
+func _paint_exterior_prop(cell: Vector2i, entry: Dictionary, used_cells: Dictionary) -> void:
+	decor_exterior.set_cell(cell, entry["source_id"], entry["atlas"])
+	_note_container(cell, entry, "decor_exterior")
+	var size: Vector2i = entry["size"]
+	for dy in size.y:
+		for dx in size.x:
+			used_cells[cell + Vector2i(dx, dy)] = true
+
 
 func add_decor_interior(placed_buildings: Array) -> void:
 	var interior_tiles: Array = _prop_pool(true)

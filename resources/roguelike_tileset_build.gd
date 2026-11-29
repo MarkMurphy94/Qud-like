@@ -79,6 +79,8 @@ static func build(ts: TileSet) -> Dictionary:
 				# What the prop is ("table", "chest", …), for interiors furnished
 				# by role rather than from the whole prop pool.
 				"role": meta.get("role", Catalog.NO_ROLE),
+				# How an exterior prop is laid out; see tileset_catalog.gd.
+				"spread": meta.get("spread", Catalog.SPREAD_SCATTER),
 				# Non-empty for props that stand in for a lootable container.
 				# MapGenerator records where these land so a container can be
 				# spawned on the cell; see tileset_catalog.gd for the fields.

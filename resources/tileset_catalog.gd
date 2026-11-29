@@ -1174,6 +1174,15 @@ const NO_CONTAINER := ""
 # placed in interiors that take anything.
 const NO_ROLE := ""
 
+# --- exterior spread ---
+# How an exterior prop is laid out. Props with a spread other than SCATTER are
+# left out of the per-building scatter and placed by their own pass instead:
+#   "town_center" : one, at the middle of a settlement (MapType.SETTLEMENT only).
+#   "cluster"     : now and then, a small group standing together.
+const SPREAD_SCATTER := ""
+const SPREAD_TOWN_CENTER := "town_center"
+const SPREAD_CLUSTER := "cluster"
+
 # --- per-tile overrides (win over the band defaults) ---
 # Key is "col,row" (atlas coords). Any subset of keys may be supplied.
 # Use `placement` for prop tiles that should only appear in a specific context:
@@ -1185,10 +1194,10 @@ const NO_ROLE := ""
 #   { Vector2i(x, y): {"category": "...", "theme": "...", "walkable": bool, "is_map_tile": bool, "placement": "exterior", "weight": 8.0} }
 const OVERRIDES := {
 	# TODO: get more granular with placement for props, so the local scene generator can avoid putting a tree in a house.
-	# Firepits + water well: the common exterior props.
+	# Firepits: common exterior props. The well stands only at a town centre.
 	Vector2i(4, 22): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
 	Vector2i(5, 22): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
-	Vector2i(6, 22): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
+	Vector2i(6, 22): {"placement": "exterior", "spread": SPREAD_TOWN_CENTER},
 
 	# Bookshelf → empty pot: the common interior props.
 	Vector2i(4, 24): {
@@ -1231,11 +1240,11 @@ const OVERRIDES := {
 	Vector2i(10, 25): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
 	Vector2i(11, 25): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
 
-	# Graves: common exterior props.
-	Vector2i(10, 26): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
-	Vector2i(11, 26): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
-	Vector2i(12, 26): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
-	Vector2i(13, 26): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
+	# Graves: an occasional small group.
+	Vector2i(10, 26): {"placement": "exterior", "spread": SPREAD_CLUSTER},
+	Vector2i(11, 26): {"placement": "exterior", "spread": SPREAD_CLUSTER},
+	Vector2i(12, 26): {"placement": "exterior", "spread": SPREAD_CLUSTER},
+	Vector2i(13, 26): {"placement": "exterior", "spread": SPREAD_CLUSTER},
 	# Add tile coords here as you classify each prop.
 
 	# Empty placeholder cells inside a band: kept out of every pool.
@@ -1276,6 +1285,7 @@ static func resolve(coord: Vector2i) -> Dictionary:
 		"placement": band.get("placement", "both"),
 		"weight": band.get("weight", DEFAULT_PROP_WEIGHT),
 		"role": band.get("role", NO_ROLE),
+		"spread": band.get("spread", SPREAD_SCATTER),
 		# Container fields are declared here (rather than only in OVERRIDES) so
 		# every resolved tile has the same shape and callers can read them without
 		# guarding. A role of "" means the prop is scenery.
