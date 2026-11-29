@@ -797,6 +797,7 @@ func build_castle(seed_value: int) -> void:
 			var c := castle.get_cell(cell)
 			if c == CastleGenerator.YARD or c == CastleGenerator.VOID:
 				road_cells.append(cell)
+	road_cells.append_array(_castle_courtyard_cells(castle, road_top, seed_value))
 	_paint_surface(road, road_cells, ROAD_SURFACE)
 
 	# Floor under each whole building, walls included, so gaps in the wall art
@@ -850,6 +851,36 @@ func build_castle(seed_value: int) -> void:
 			"type": Structure.StructureType.CASTLE_KEEP if i == 0 else Structure.StructureType.BARRACKS,
 			"pos": rect.position, "size": rect.size, "door": castle.entrances[i]})
 	print("Generated castle (seed %d):\n%s" % [seed_value, castle.to_ascii()])
+
+
+## Courtyard size range, in tiles, before it is clipped to the open yard.
+const CASTLE_COURTYARD_SIZE_MIN := Vector2i(8, 5)
+const CASTLE_COURTYARD_SIZE_MAX := Vector2i(14, 9)
+## Odds an edge cell of the courtyard is left as yard, which roughens the outline.
+const CASTLE_COURTYARD_EDGE_GAP := 0.35
+
+## A rough rectangle of yard cells centred between the keep door and the gate.
+## Only YARD cells are returned, so it never spills onto a wall or building.
+func _castle_courtyard_cells(castle: CastleGenerator, top: int, seed_value: int) -> Array[Vector2i]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed_value, "courtyard"])
+	var size := Vector2i(
+		rng.randi_range(CASTLE_COURTYARD_SIZE_MIN.x, CASTLE_COURTYARD_SIZE_MAX.x),
+		rng.randi_range(CASTLE_COURTYARD_SIZE_MIN.y, CASTLE_COURTYARD_SIZE_MAX.y))
+	var centre := Vector2i(castle.curtain.get_center().x, (top + castle.curtain.end.y - 1) / 2)
+	var rect := Rect2i(centre - size / 2, size)
+	var cells: Array[Vector2i] = []
+	for y in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			var cell := Vector2i(x, y)
+			if castle.get_cell(cell) != CastleGenerator.YARD:
+				continue
+			var on_edge := x == rect.position.x or x == rect.end.x - 1 \
+				or y == rect.position.y or y == rect.end.y - 1
+			if on_edge and rng.randf() < CASTLE_COURTYARD_EDGE_GAP:
+				continue
+			cells.append(cell)
+	return cells
 
 
 ## Wall role for every WALL cell. A run of "n" or "s" pieces is capped where it
