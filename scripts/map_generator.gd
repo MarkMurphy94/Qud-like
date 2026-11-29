@@ -788,6 +788,17 @@ func build_castle(seed_value: int) -> void:
 	terrain_cells["grass"].append_array(grass)
 	terrain_cells["dirt"].append_array(yard)
 
+	# The approach road: up from the south edge, through the gate, to the keep door.
+	var road_top := castle.entrances[0].y + 1 if not castle.entrances.is_empty() else castle.curtain.end.y - 1
+	var road_cells: Array[Vector2i] = []
+	for gate_cell in castle.gate:
+		for y in range(road_top, HEIGHT):
+			var cell := Vector2i(gate_cell.x, y)
+			var c := castle.get_cell(cell)
+			if c == CastleGenerator.YARD or c == CastleGenerator.VOID:
+				road_cells.append(cell)
+	_paint_surface(road, road_cells, ROAD_SURFACE)
+
 	# Floor under each whole building, walls included, so gaps in the wall art
 	# read as flooring.
 	var floor_entry := _floor_entry("stone_floor")
