@@ -181,6 +181,20 @@ static func default_wall_entries(entries: Array) -> Dictionary:
 	return out
 
 
+## The entries of a door pool named in Catalog.DEFAULT_DOOR_TILES. Empty when
+## none of them are in the pool, so callers fall back to a doorless gap.
+static func default_door_entries(entries: Array) -> Array:
+	var out: Array = []
+	for door_name in Catalog.DEFAULT_DOOR_TILES:
+		var entry := entry_at(entries, Catalog.DEFAULT_DOOR_TILES[door_name])
+		if entry.is_empty():
+			push_warning("RoguelikeTileCatalog: default door tile %s for '%s' not in catalog"
+				% [Catalog.DEFAULT_DOOR_TILES[door_name], door_name])
+			continue
+		out.append(entry)
+	return out
+
+
 ## The entry in `entries` at atlas coordinate `coords`, or {} if absent.
 static func entry_at(entries: Array, coords: Vector2i) -> Dictionary:
 	for entry in entries:

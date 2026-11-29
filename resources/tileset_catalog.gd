@@ -180,7 +180,8 @@ static func category_route(category: String) -> Dictionary:
 const SETTLEMENT_TILES := {
 	Vector2i(4, 17): MapConfig.BuildingDensity.SMALL_TOWN,
 	Vector2i(6, 18): MapConfig.BuildingDensity.CITY,
-	Vector2i(5, 18): MapConfig.BuildingDensity.SMALL_VILLAGE,	# will be castle once implemented
+	Vector2i(5, 18): MapConfig.BuildingDensity.CASTLE,
+	Vector2i(12, 18): MapConfig.BuildingDensity.CAVE,
 }
 
 const NO_SETTLEMENT := -1
@@ -198,6 +199,13 @@ const DEFAULT_WALL_TILES := {
 	"s":  Vector2i(8, 20),
 	"sw": Vector2i(5, 20),
 	"w":  Vector2i(4, 19),
+}
+
+const DEFAULT_DOOR_TILES := {
+	"door_1": Vector2i(4, 21),
+	"door_2": Vector2i(5, 21),
+	"door_3": Vector2i(16, 21),
+	"door_4": Vector2i(17, 21),
 }
 
 ## Flooring laid inside a generated building when its BUILDING_SPRITES entry
@@ -1229,6 +1237,9 @@ const OVERRIDES := {
 	Vector2i(12, 26): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
 	Vector2i(13, 26): {"placement": "exterior", "weight": COMMON_PROP_WEIGHT},
 	# Add tile coords here as you classify each prop.
+
+	# Empty placeholder cells inside a band: kept out of every pool.
+	Vector2i(10, 21): {"is_map_tile": false},
 }
 
 # ---------------------------------------------------------------------------

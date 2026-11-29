@@ -632,7 +632,7 @@ func setup_and_generate(
 	match map_type:
 		MapConfig.MapType.NON_SETTLEMENT:
 			generate_local_area(overworld_tile_type, world_position, local_rng)
-		MapConfig.MapType.SETTLEMENT, MapConfig.MapType.CASTLE_INTERIOR:
+		MapConfig.MapType.SETTLEMENT:
 			# Layout priority: MainGameState stored layout (persisted from a
 			# previous visit this save) > authored dataset baked into the
 			# MapConfig > fresh generation.
@@ -642,7 +642,13 @@ func setup_and_generate(
 				build_settlement_from_dataset()
 			else:
 				generate_settlement(local_rng)
-	print("area seed is: ", local_rng.seed)
+		MapConfig.MapType.CASTLE_INTERIOR:
+			build_castle(int(local_rng.seed))
+	# 	MapConfig.MapType.CAVE:
+	# 		generate_cave(local_rng)
+	# 	MapConfig.MapType.CRYPT:
+	# 		generate_crypt(local_rng)
+	# print("area seed is: ", local_rng.seed)
 
 func _main_game_state() -> Node:
 	if not is_inside_tree():
@@ -758,6 +764,131 @@ func build_settlement_from_dataset() -> void:
 	add_decor_exterior(buildings)
 	add_decor_interior(buildings)
 
+## Lays out and paints a castle. The layout comes entirely from the seed, so
+## a revisit rebuilds the same castle from the tile's saved seed alone.
+func build_castle(seed_value: int) -> void:
+	clear_all_layers()
+	map_template.SEED = seed_value
+	current_map_seed = seed_value
+	var castle := CastleGenerator.generate(seed_value, Vector2i(WIDTH, HEIGHT))
+
+	var yard: Array[Vector2i] = []
+	var grass: Array[Vector2i] = []
+	for y in HEIGHT:
+		for x in WIDTH:
+			var cell := Vector2i(x, y)
+			if castle.get_cell(cell) == CastleGenerator.YARD:
+				yard.append(cell)
+			else:
+				grass.append(cell)
+	_paint_surface(ground, grass, "grass")
+	_paint_surface(ground, yard, "dirt")
+
+	# Floor under each whole building, walls included, so gaps in the wall art
+	# read as flooring.
+	var floor_entry := _floor_entry("stone_floor")
+	for rect in castle.buildings:
+		var cells: Array[Vector2i] = []
+		for y in range(rect.position.y, rect.end.y):
+			for x in range(rect.position.x, rect.end.x):
+				cells.append(Vector2i(x, y))
+		if floor_entry.is_empty():
+			_paint_surface(structures_interior, cells, "dirt")
+		else:
+			for cell in cells:
+				structures_interior.set_cell(cell, floor_entry["source_id"], floor_entry["atlas"])
+
+	var wall_map := RoguelikeCatalog.default_wall_entries(_catalog_pool("structure", "wall"))
+	var doors := RoguelikeCatalog.default_door_entries(_catalog_pool("structure", "door"))
+	var wall_roles := _castle_wall_roles(castle)
+	for y in HEIGHT:
+		for x in WIDTH:
+			var cell := Vector2i(x, y)
+			match castle.get_cell(cell):
+				CastleGenerator.WALL:
+					if not wall_map.is_empty():
+						var wall: Dictionary = wall_map[wall_roles[cell]]
+						structures_exterior.set_cell(cell, wall["source_id"], wall["atlas"])
+				CastleGenerator.DOOR:
+					if not doors.is_empty():
+						var door: Dictionary = doors[_cell_hash(cell) % doors.size()]
+						structures_exterior.set_cell(cell, door["source_id"], door["atlas"])
+
+	for i in castle.buildings.size():
+		var rect := castle.buildings[i]
+		map_buildings.append({
+			"type": Structure.StructureType.CASTLE_KEEP if i == 0 else Structure.StructureType.BARRACKS,
+			"pos": rect.position, "size": rect.size, "door": castle.entrances[i]})
+	print("Generated castle (seed %d):\n%s" % [seed_value, castle.to_ascii()])
+
+
+## Wall role for every WALL cell. A run of "n" or "s" pieces is capped where it
+## meets a vertical wall: the vertical cell at its west end becomes "nw"/"sw",
+## at its east end "ne"/"se", since the straight pieces only join up through
+## those corners. "s" partitions inside a building cap with "nw"/"ne" instead.
+## Caps are judged against the uncapped roles.
+const _WALL_RUN_CAPS := {
+	"n": {"west": "nw", "east": "ne", "vertical": ["w", "e", "sw", "se"]},
+	"s": {"west": "sw", "east": "se", "vertical": ["w", "e", "nw", "ne"]},
+	"s_interior": {"west": "nw", "east": "ne", "vertical": ["w", "e", "sw", "se"]},
+}
+
+func _castle_wall_roles(castle: CastleGenerator) -> Dictionary:
+	var roles: Dictionary = {}
+	for y in castle.size.y:
+		for x in castle.size.x:
+			var cell := Vector2i(x, y)
+			if castle.get_cell(cell) == CastleGenerator.WALL:
+				roles[cell] = _castle_wall_role(castle, cell)
+	var caps: Dictionary = {}
+	for cell: Vector2i in roles:
+		var run: String = roles[cell]
+		if run == "s" and castle.buildings.any(func(r: Rect2i) -> bool: return r.grow(-1).has_point(cell)):
+			run = "s_interior"
+		var rule: Dictionary = _WALL_RUN_CAPS.get(run, {})
+		if rule.is_empty():
+			continue
+		var west: Vector2i = cell + Vector2i.LEFT
+		var east: Vector2i = cell + Vector2i.RIGHT
+		if roles.get(west, "") in rule["vertical"]:
+			caps[west] = rule["west"]
+		if roles.get(east, "") in rule["vertical"]:
+			caps[east] = rule["east"]
+	roles.merge(caps, true)
+	return roles
+
+
+## Picks one of the eight building-ring wall pieces. Outer walls of the curtain
+## and of each building take their side of that rect, since a building's wall
+## has open ground on both faces. Interior partitions go by their neighbours:
+## corners where two walls meet at a bend, otherwise the straight piece whose
+## inner face looks onto open ground.
+func _castle_wall_role(castle: CastleGenerator, cell: Vector2i) -> String:
+	for rect: Rect2i in [castle.curtain] + castle.buildings:
+		var role := _wall_role(cell, rect) if rect.has_point(cell) else ""
+		if role != "":
+			return role
+	var n := castle.get_cell(cell + Vector2i.UP) == CastleGenerator.WALL
+	var s := castle.get_cell(cell + Vector2i.DOWN) == CastleGenerator.WALL
+	var e := castle.get_cell(cell + Vector2i.RIGHT) == CastleGenerator.WALL
+	var w := castle.get_cell(cell + Vector2i.LEFT) == CastleGenerator.WALL
+	if s and e and not n and not w:
+		return "nw"
+	if s and w and not n and not e:
+		return "ne"
+	if n and e and not s and not w:
+		return "nw"
+	if n and w and not s and not e:
+		return "ne"
+	if (n or s) and not (e or w):
+		return "e" if _castle_open(castle, cell + Vector2i.LEFT) else "w"
+	return "s" if _castle_open(castle, cell + Vector2i.UP) else "n"
+
+
+func _castle_open(castle: CastleGenerator, cell: Vector2i) -> bool:
+	var c := castle.get_cell(cell)
+	return c == CastleGenerator.FLOOR or c == CastleGenerator.YARD or c == CastleGenerator.DOOR
+
 func generate_local_map(metadata) -> void:
 	if typeof(metadata) == TYPE_OBJECT and metadata is TileMetadata:
 		current_metadata = (metadata as TileMetadata).to_dict()
@@ -836,7 +967,10 @@ func _apply_metadata_to_config() -> void:
 
 	var settlement_density := int(current_metadata.get(
 		"settlement_density", overworld_data.get("settlement_density", -1)))
-	if settlement_density >= 0:
+	if settlement_density == MapConfig.BuildingDensity.CASTLE:
+		map_template.map_type = MapConfig.MapType.CASTLE_INTERIOR
+		map_template.building_density = MapConfig.BuildingDensity.CASTLE
+	elif settlement_density >= 0:
 		map_template.map_type = MapConfig.MapType.SETTLEMENT
 		map_template.building_density = settlement_density as MapConfig.BuildingDensity
 	else:
@@ -2124,7 +2258,7 @@ func _stamp_building_tiles(pos: Vector2i, size: Vector2i, rng: RandomNumberGener
 				structures_interior.set_cell(cell, floor_entry["source_id"], floor_entry["atlas"])
 
 	var door_cell := _pick_door_cell(rect, rng)
-	var doors := _catalog_pool("structure", "door")
+	var doors := RoguelikeCatalog.default_door_entries(_catalog_pool("structure", "door"))
 	if doors.is_empty():
 		# No door art: leave a gap, which still reads and walks as a way in.
 		structures_exterior.erase_cell(door_cell)

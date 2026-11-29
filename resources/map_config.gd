@@ -36,7 +36,9 @@ enum BuildingDensity {
 	LARGE_VILLAGE,
 	SMALL_TOWN,
 	LARGE_TOWN,
-	CITY
+	CITY,
+	CASTLE,
+	CAVE,
 }
 
 enum MiscFeatures {
