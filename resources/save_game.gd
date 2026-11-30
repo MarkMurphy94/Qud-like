@@ -29,6 +29,11 @@ const SAVE_VERSION := 3
 @export var player_local_position: Vector2 = Vector2.ZERO
 @export var player_in_local_area: bool = false
 @export var player_overworld_tile: Vector2i = Vector2i.ZERO
+## Which parcel of player_overworld_tile's local-map block (see LocalParcel).
+@export var player_local_parcel: Vector2i = Vector2i(1, 1)
+## Where the player last surfaced from a local map ({tile, parcel, cell}), so
+## descending straight back resumes there. {} once used.
+@export var last_local_exit: Dictionary = {}
 @export var player_current_scene_path: String = "res://scenes/game.tscn"
 
 # ─── Player stats ──────────────────────────────────────────────────────

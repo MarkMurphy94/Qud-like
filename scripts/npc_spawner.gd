@@ -90,6 +90,68 @@ func clear():
 		if child is WorldItem:
 			child.queue_free()
 
+# ─── Pursuit across map edges ──────────────────────────────────────────────────
+
+## Detach every living NPC next to `who` that is hostile to it, so they survive
+## this map's teardown and can follow onto the next one. They leave this map's
+## roster, so its survivor snapshot does not keep a copy of them either.
+func take_pursuers(who: Node2D) -> Array:
+	var pursuers: Array = []
+	var here: Vector2i = TurnManager.tile_of(who.global_position)
+	for npc in spawned_npcs.duplicate():
+		if not (npc is NPC) or not is_instance_valid(npc) or not npc.is_alive():
+			continue
+		var gap: Vector2i = TurnManager.tile_of(npc.global_position) - here
+		if maxi(absi(gap.x), absi(gap.y)) > 1 or not npc.is_hostile_toward(who):
+			continue
+		spawned_npcs.erase(npc)
+		remove_child(npc)
+		pursuers.append(npc)
+	return pursuers
+
+
+## Bring NPCs detached by take_pursuers() onto this map, on the free walkable
+## tiles closest to `near` (the tile the player arrived on).
+func receive_pursuers(pursuers: Array, near: Vector2i) -> void:
+	for npc: NPC in pursuers:
+		if not is_instance_valid(npc):
+			continue
+		add_child(npc)
+		var tile := _free_tile_near(near)
+		npc.global_position = _map.tile_to_world(tile) if _map else Vector2(tile * MainGameState.TILE_SIZE)
+		# A step slide still running would drag the sprite back to the old map's coords.
+		if npc.sprite_node_pos_tween:
+			npc.sprite_node_pos_tween.kill()
+		npc.npc_sprite.global_position = npc.global_position
+		npc.is_moving = false
+		npc.map_bounds = _map.bounds if _map else Rect2i()
+		npc.set_locations(npc.global_position)
+		npc.target_position = npc.global_position
+		npc.confinement = Rect2i()
+		npc.owner_place = place
+		if npc.has_meta("spawn"):
+			var spawn: Dictionary = npc.get_meta("spawn")
+			spawn["tile_key"] = _encounter_tile_key
+		spawned_npcs.append(npc)
+		var who: String = npc.npc_name if npc.npc_name != "" else "The " + npc.get_display_name().to_lower()
+		TurnManager.log_message("%s follows you." % who, "attack")
+
+
+## The walkable, unoccupied tile nearest `near`, searching outward ring by ring.
+func _free_tile_near(near: Vector2i) -> Vector2i:
+	for radius in range(1, 6):
+		for y in range(near.y - radius, near.y + radius + 1):
+			for x in range(near.x - radius, near.x + radius + 1):
+				var tile := Vector2i(x, y)
+				if maxi(absi(x - near.x), absi(y - near.y)) != radius:
+					continue
+				if _map and not _map.is_walkable(tile):
+					continue
+				if TurnManager.is_tile_occupied(tile):
+					continue
+				return tile
+	return _map.nearest_walkable(near) if _map else near
+
 # ─── Entry point ───────────────────────────────────────────────────────────────
 
 ## Populate the local map that was just generated from `metadata` — the same
@@ -399,6 +461,8 @@ func _spawn_npc(npc_type: MainGameState.NpcType, world_pos: Vector2, variant: St
 	inst.global_position = world_pos
 	inst.add_to_group("NPCs")
 	inst.owner_place = place
+	if _map:
+		inst.map_bounds = _map.bounds
 	_stock_owned_items(inst)
 	return inst
 

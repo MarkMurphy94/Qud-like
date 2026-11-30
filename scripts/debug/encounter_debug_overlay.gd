@@ -68,7 +68,10 @@ func _here() -> Dictionary:
 		return {}
 	var player = game.player
 	var tile: Vector2i = player.overworld_tile if player.in_local_area else player.get_current_tile()
-	return {"tile": tile, "tile_key": "%d,%d" % [tile.x, tile.y], "region": game.region_for_tile(tile)}
+	var tile_key := "%d,%d" % [tile.x, tile.y]
+	var parcel: Vector2i = game.current_parcel if player.in_local_area else LocalParcel.CENTER
+	return {"tile": tile, "tile_key": tile_key, "area_key": tile_key + LocalParcel.suffix(parcel),
+		"region": game.region_for_tile(tile)}
 
 
 func run_command(text: String) -> String:
@@ -113,13 +116,14 @@ func refresh() -> void:
 		text_label.text = "No world loaded"
 		return
 	var tile_key: String = here["tile_key"]
+	var area_key: String = here["area_key"]
 	var region: String = here["region"]
 	var now := WorldClock.total_hours()
 	var today := WorldClock.total_days()
 	EncounterState.catch_up_region(region, WorldClock.day())
 
 	var lines: PackedStringArray = []
-	lines.append("Tile %s   %s (%s)" % [tile_key, region, EncounterState.region_biome(region)])
+	lines.append("Tile %s   %s (%s)" % [area_key, region, EncounterState.region_biome(region)])
 	lines.append("Day %d  %02d:%02d  %s, %s" % [WorldClock.day() + 1, WorldClock.hour(), WorldClock.minute(),
 		WorldClock.time_of_day(), WorldClock.season()])
 	lines.append("")
@@ -138,12 +142,12 @@ func refresh() -> void:
 			lines.append("mod %s: %.0f%%, %.1f days left" % [mod.id, mod.strength(today) * 100.0,
 				mod.start_day + mod.duration_days - today])
 
-	var cooldowns := EncounterState.cooldowns_for(tile_key, now)
+	var cooldowns := EncounterState.cooldowns_for(area_key, now)
 	if not cooldowns.is_empty():
 		lines.append("")
 		for entry_id: String in cooldowns:
 			lines.append("cooldown %s: %.1fh" % [entry_id, cooldowns[entry_id] - now])
-	var snapshot := EncounterState.snapshot_for(tile_key, now)
+	var snapshot := EncounterState.snapshot_for(area_key, now)
 	if not snapshot.is_empty():
 		lines.append("snapshot: %d survivors, %.1fh old" % [snapshot["survivors"].size(), now - float(snapshot["hour"])])
 	text_label.text = "\n".join(lines)

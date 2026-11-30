@@ -12,7 +12,8 @@ func _fill_identity(place: Place, gen: MapGenerator) -> void:
 	place.tile_seed = int(meta.get("seed", gen.current_map_seed))
 	place.display_name = str(meta.get("name", ""))
 	var map_type := _map_type(gen)
-	place.place_id = PlaceProvider.place_id_for(map_type, place.coords)
+	var parcel: Vector2i = meta.get("parcel", LocalParcel.CENTER)
+	place.place_id = PlaceProvider.place_id_for(map_type, place.coords) + LocalParcel.suffix(parcel)
 	place.tags = world_tags(gen, map_type)
 
 

@@ -5,7 +5,10 @@ class_name EncounterContext
 ## EncounterCondition tests. Separate from SpawnContext, which describes a
 ## single item slot rather than a whole tile.
 
+## Keys this map's cooldowns and survivor snapshot: one per parcel.
 var tile_key: String = ""
+## The whole overworld tile, which tile-scoped spawn modifiers target.
+var overworld_key: String = ""
 var region_id: String = ""
 var coords: Vector2i = Vector2i.ZERO
 var difficulty: int = 1
@@ -39,7 +42,8 @@ static func build(metadata: Dictionary, area_place: Place = null) -> EncounterCo
 	ctx.metadata = metadata
 	ctx.place = area_place
 	ctx.coords = metadata.get("coords", Vector2i.ZERO)
-	ctx.tile_key = "%d,%d" % [ctx.coords.x, ctx.coords.y]
+	ctx.overworld_key = "%d,%d" % [ctx.coords.x, ctx.coords.y]
+	ctx.tile_key = ctx.overworld_key + LocalParcel.suffix(metadata.get("parcel", LocalParcel.CENTER))
 	ctx.region_id = str(metadata.get("region_id", ""))
 	ctx.difficulty = int(metadata.get("encounter_difficulty", 1))
 	ctx.budget = budget_for(ctx.difficulty)
@@ -59,7 +63,8 @@ func load_state() -> void:
 	if not tile_key.is_empty():
 		cooldowns = EncounterState.cooldowns_for(tile_key, now_hour)
 		snapshot = EncounterState.snapshot_for(tile_key, now_hour)
-	modifiers = EncounterState.live_modifiers_for(tile_key, region_id, now_day)
+	modifiers = EncounterState.live_modifiers_for(
+		overworld_key if not overworld_key.is_empty() else tile_key, region_id, now_day)
 	for mod in modifiers:
 		for tag in mod.context_tags:
 			add_tag(tag)

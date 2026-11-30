@@ -31,6 +31,8 @@ var area_picked_up_items: Dictionary = {}
 var area_container_state: Dictionary = {}
 ## The Place describing the local map the player is in; null on the overworld.
 var current_place: Place = null
+## Which of the overworld tile's LocalParcel.GRID² local maps the player is in.
+var current_parcel: Vector2i = LocalParcel.CENTER
 var _play_timer: float = 0.0        ## Accumulated play-time for the current session
 var _current_slot: int = -1          ## Slot we last loaded / saved into (-1 = none)
 ## Province the player was last known to be standing in, so entering a new one
@@ -316,6 +318,51 @@ func _build_local_map_metadata(tile: Vector2i, seed_value: int, base_metadata: D
 	meta["is_forest"] = overworld_data["is_forest"]
 	return meta
 
+## Metadata for one parcel of a tile's local-map block. The centre is the tile's
+## map as it always was; the ring keeps the tile's land, people and roads but
+## drops what stands in the centre — settlement, castle, camp, dungeon, farm.
+func _build_parcel_metadata(tile: Vector2i, parcel: Vector2i, base_metadata: Dictionary = {}) -> Dictionary:
+	var meta := _build_local_map_metadata(tile, get_tile_seed(tile), base_metadata)
+	meta["parcel"] = parcel
+	if not meta.has("road_exits"):
+		meta["road_exits"] = _road_exits_into_settlement(tile)
+	if LocalParcel.is_center(parcel):
+		return meta
+	meta["seed"] = LocalParcel.seed_for(int(meta["seed"]), parcel)
+	meta["road_exits"] = LocalParcel.road_exits_for(int(meta["road_exits"]), parcel)
+	if bool(meta.get("has_settlement", false)):
+		meta["near_settlement"] = true
+	meta["settlement_density"] = -1
+	meta["has_settlement"] = false
+	meta["overworld"]["settlement_density"] = -1
+	meta["overworld"]["has_settlement"] = false
+	meta.erase("name")
+	for feature: String in ["camp", "dungeon_entrance", "farm_plot", "ruins"]:
+		var data = meta.get(feature)
+		if data is Dictionary:
+			data = (data as Dictionary).duplicate()
+			data["exists"] = false
+			meta[feature] = data
+	return meta
+
+## A settlement tile's exits: toward every neighbouring road or settlement, so
+## the roads crossing its outer parcels run on into the town.
+func _road_exits_into_settlement(tile: Vector2i) -> int:
+	if not _tile_has_settlement(tile):
+		return 0
+	var exits := 0
+	var dirs := {
+		MapConfig.RoadExit.NORTH: Vector2i.UP,
+		MapConfig.RoadExit.EAST: Vector2i.RIGHT,
+		MapConfig.RoadExit.SOUTH: Vector2i.DOWN,
+		MapConfig.RoadExit.WEST: Vector2i.LEFT,
+	}
+	for bit: int in dirs:
+		var n: Vector2i = tile + dirs[bit]
+		if _is_road(n) or _tile_has_settlement(n):
+			exits |= bit
+	return exits
+
 # ═══════════════════════════════════════════════════════════════════════
 #  ENCOUNTER METADATA AND REGIONS
 # ═══════════════════════════════════════════════════════════════════════
@@ -473,37 +520,88 @@ func _ensure_region_index() -> void:
 #  LOCAL MAP ENTER / EXIT
 # ═════════════════════════════════════════════════════════════════════
 
-## Descend into the procedurally generated local map for the overworld tile
-## the player is standing on. No-op for tiles without a seed (water/off-map).
+## Descend into the centre parcel of the overworld tile the player is standing
+## on. No-op for tiles without a seed (water/off-map).
 func enter_local_map() -> void:
 	if local_scene == null or world_map == null or player.in_local_area:
 		return
 	var tile: Vector2i = player.get_current_tile()
-	var map_seed := get_tile_seed(tile)
-	if map_seed == -1:
+	if get_tile_seed(tile) == -1:
 		print("[MainGame] No local map for tile %s" % tile)
 		return
+	player.cancel_navigation()
+	world_map.visible = false
+	var parcel := LocalParcel.CENTER
+	var cell := Vector2i(local_scene.WIDTH / 2, local_scene.HEIGHT / 2)
+	# Going straight back down where you came up resumes where you left off.
+	if _last_local_exit.has("tile") and _last_local_exit["tile"] == tile:
+		parcel = _last_local_exit["parcel"]
+		cell = _last_local_exit["cell"]
+	_last_local_exit = {}
+	await _load_local_map(tile, parcel, cell)
 
-	# Remember where to resurface.
+## Where the player last surfaced from a local map: {tile, parcel, cell}, or {}.
+## Consumed by the next descent.
+var _last_local_exit: Dictionary = {}
+
+## Guards travel_to_adjacent_map while a map is being swapped in.
+var _travelling := false
+
+## Walk off the edge of the current local map onto the neighbouring parcel,
+## which may belong to the next overworld tile. The player keeps their row or
+## column and arrives on the facing edge.
+func travel_to_adjacent_map(dir: Vector2i) -> void:
+	if local_scene == null or not player.in_local_area or _travelling:
+		return
+	var dest := LocalParcel.step(player.overworld_tile, current_parcel, dir)
+	var tile: Vector2i = dest["tile"]
+	if get_tile_seed(tile) == -1:
+		TurnManager.log_message("There is no way %s from here." % LocalParcel.direction_name(dir), "info")
+		return
+
+	var arrival: Vector2i = player.get_current_tile()
+	if dir.x > 0:
+		arrival.x = 0
+	elif dir.x < 0:
+		arrival.x = local_scene.WIDTH - 1
+	if dir.y > 0:
+		arrival.y = 0
+	elif dir.y < 0:
+		arrival.y = local_scene.HEIGHT - 1
+
+	_travelling = true
+	player.cancel_navigation()
+	# Hostiles at the player's side give chase across the edge.
+	var pursuers: Array = npc_spawner.take_pursuers(player) if npc_spawner else []
+	_unload_local_map()
+	await _load_local_map(tile, dest["parcel"], arrival)
+	if npc_spawner and not pursuers.is_empty():
+		npc_spawner.receive_pursuers(pursuers, player.get_current_tile())
+	_travelling = false
+	TurnManager.take_player_action()
+
+## Generate and populate one parcel's local map and put the player on the
+## walkable cell nearest `arrival`. The previous map must already be unloaded.
+func _load_local_map(tile: Vector2i, parcel: Vector2i, arrival: Vector2i) -> void:
+	var crossed_tile = player.in_local_area and tile != player.overworld_tile
 	player.overworld_tile = tile
-	player.overworld_tile_pos = player.global_position
+	# Resurfacing lands on whichever overworld tile the player has walked into.
+	player.overworld_tile_pos = world_map.tile_to_world(tile)
+	current_parcel = parcel
 
-	var meta := _build_local_map_metadata(tile, map_seed)
+	var meta := _build_parcel_metadata(tile, parcel)
 	local_scene.generate_local_map(meta)
 	current_place = local_scene.build_place()
 	print("[MainGame] Place:\n%s" % current_place.describe())
 
-	world_map.visible = false
 	local_scene.visible = true
 	player.in_local_area = true
 	player.world_map = local_scene
-	player.cancel_navigation()
 
 	# Freshly painted tile collision registers on the next physics step — wait
 	# for it so spawn placement and the nav grid see the real geometry.
 	await get_tree().physics_frame
-	var centre := Vector2i(local_scene.WIDTH / 2, local_scene.HEIGHT / 2)
-	var spawn: Vector2i = local_scene.nearest_walkable(centre)
+	var spawn: Vector2i = local_scene.nearest_walkable(arrival)
 	player.global_position = local_scene.tile_to_world(spawn)
 	player.snap_to_grid()
 	player.update_camera_limits()
@@ -513,13 +611,23 @@ func enter_local_map() -> void:
 	if container_spawner:
 		container_spawner.populate_local_map(current_place, _container_state_for_place(current_place))
 	_apply_area_pickup_records(current_place, local_scene)
-	_record_settlement_visit(tile)
-	print("[MainGame] Entered local map for tile %s (seed %d)" % [tile, map_seed])
+	if LocalParcel.is_center(parcel):
+		_record_settlement_visit(tile)
+	if crossed_tile:
+		var town := settlement_name_at(tile)
+		if town != "":
+			TurnManager.log_message("You approach %s." % town, "info")
+	print("[MainGame] Entered local map for tile %s parcel %s (seed %d)" % [tile, parcel, int(meta["seed"])])
 
 ## Return to the overworld tile the player descended from.
 func exit_local_map() -> void:
 	if world_map == null or not player.in_local_area:
 		return
+	_last_local_exit = {
+		"tile": player.overworld_tile,
+		"parcel": current_parcel,
+		"cell": player.get_current_tile(),
+	}
 	_teardown_local_area()
 	player.cancel_navigation()
 	player.global_position = player.overworld_tile_pos
@@ -533,6 +641,16 @@ func exit_local_map() -> void:
 ## Drop the current local map and put the overworld back, leaving the player's
 ## position to the caller.
 func _teardown_local_area() -> void:
+	_unload_local_map()
+	if world_map:
+		world_map.visible = true
+	player.in_local_area = false
+	player.world_map = world_map
+	current_parcel = LocalParcel.CENTER
+
+## Drop the current local map's NPCs, containers and tiles, keeping the records
+## of what was looted and who survived.
+func _unload_local_map() -> void:
 	if npc_spawner:
 		# NPCs belong to the map that is being torn down; leaving them alive would
 		# strand them under a hidden local_scene.
@@ -548,10 +666,6 @@ func _teardown_local_area() -> void:
 		# keep blocking overworld tiles while the local map sits hidden.
 		local_scene.clear_all_layers()
 		local_scene.visible = false
-	if world_map:
-		world_map.visible = true
-	player.in_local_area = false
-	player.world_map = world_map
 
 ## First-visit hook for procedural wilderness tiles. Rolls the tile's
 ## permanent seed on the first descent (replacing the derived placeholder from
@@ -660,17 +774,12 @@ func _capture_world_state(res: SaveGameResource) -> void:
 
 	# ── Local-area bookmark (so we can re-enter on load) ───────
 	res.local_area_settlement_path = ""
+	res.player_local_parcel = current_parcel if player.in_local_area else LocalParcel.CENTER
+	res.last_local_exit = _last_local_exit.duplicate()
 	if player.in_local_area and local_scene:
 		var meta: TileMetadata = world_tile_data.get(player.overworld_tile)
-		if meta:
-			res.local_area_metadata = _build_local_map_metadata(
-				player.overworld_tile,
-				get_tile_seed(player.overworld_tile),
-				meta.to_dict())
-		else:
-			res.local_area_metadata = _build_local_map_metadata(
-				player.overworld_tile,
-				get_tile_seed(player.overworld_tile))
+		res.local_area_metadata = _build_parcel_metadata(
+			player.overworld_tile, current_parcel, meta.to_dict() if meta else {})
 	else:
 		res.local_area_metadata = {}
 
@@ -703,6 +812,7 @@ func _apply_world_state(res: SaveGameResource) -> void:
 	# records, and spawning on top of it would leave its NPCs standing.
 	if player.in_local_area:
 		_teardown_local_area()
+	_last_local_exit = res.last_local_exit.duplicate()
 
 	# ── Settlements ────────────────────────────────────────────
 	if not res.settlements_data.is_empty():
@@ -785,17 +895,17 @@ func _apply_world_state(res: SaveGameResource) -> void:
 		player.overworld_tile = res.player_overworld_tile
 		player.overworld_tile_pos = res.player_overworld_position
 
-		# Re-enter the local map from saved metadata (or synthesize minimal data).
-		var meta_dict: Dictionary = res.local_area_metadata.duplicate(true)
-		if meta_dict.is_empty():
-			meta_dict = _build_local_map_metadata(
-				player.overworld_tile,
-				get_tile_seed(player.overworld_tile))
-		else:
-			meta_dict = _build_local_map_metadata(
-				player.overworld_tile,
-				int(meta_dict.get("seed", get_tile_seed(player.overworld_tile))),
-				meta_dict)
+		# Re-enter the local map. Everything a parcel derives from its tile is
+		# rebuilt rather than read back, since the tile seeds are saved anyway.
+		var parcel: Vector2i = res.player_local_parcel
+		if not LocalParcel.is_valid(parcel):
+			parcel = LocalParcel.CENTER
+		var base: Dictionary = res.local_area_metadata.duplicate(true)
+		for derived: String in ["seed", "parcel", "road_exits", "settlement_density", "has_settlement",
+				"overworld", "near_settlement", "name", "camp", "dungeon_entrance", "farm_plot", "ruins"]:
+			base.erase(derived)
+		var meta_dict := _build_parcel_metadata(player.overworld_tile, parcel, base)
+		current_parcel = parcel
 
 		local_scene.generate_local_map(meta_dict)
 		current_place = local_scene.build_place()

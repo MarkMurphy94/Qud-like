@@ -159,6 +159,9 @@ var confinement: Rect2i = Rect2i()
 ## Turns left of having been driven off that post by violence. While it runs the
 ## rect is ignored; when it lapses the NPC walks back inside.
 var confinement_alarm: int = 0
+## Tile extent of the local map this NPC stands on; it never steps outside it.
+## Set by NPCSpawner. Zero-size means unbounded.
+var map_bounds: Rect2i = Rect2i()
 ## How long violence keeps a keeper away from its post, in turns.
 const CONFINEMENT_ALARM_TURNS := 20
 
@@ -2640,6 +2643,9 @@ func _choose_new_wander_target():
 	var radius_pixels = wander_radius * tile_size
 	var offset = Vector2(rng.randf_range(-radius_pixels, radius_pixels), rng.randf_range(-radius_pixels, radius_pixels))
 	target_position = center + offset
+	if map_bounds.has_area():
+		var tile := Vector2i(target_position / tile_size)
+		target_position = tile_centre(tile.clamp(map_bounds.position, map_bounds.end - Vector2i.ONE))
 
 
 # =============================
@@ -3034,6 +3040,9 @@ func _get_raycast(dir: Vector2) -> RayCast2D:
 	return null
 
 func _grid_can_move(dir: Vector2) -> bool:
+	# Past the map edge there is no tile collision for the raycast to hit.
+	if map_bounds.has_area() and not map_bounds.has_point(current_tile() + Vector2i(dir)):
+		return false
 	var rc := _get_raycast(dir)
 	if rc == null:
 		return false

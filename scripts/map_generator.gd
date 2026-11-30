@@ -965,7 +965,10 @@ func generate_local_map(metadata) -> void:
 	if _procedural_template:
 		map_template = _procedural_template
 	_apply_metadata_to_config()
-	authored_config = AuthoredPlaces.for_tile(world_pos) if current_metadata.has("coords") else null
+	# An authored place stands in its tile's centre parcel; the ring around it is wilderness.
+	var parcel: Vector2i = current_metadata.get("parcel", LocalParcel.CENTER)
+	authored_config = AuthoredPlaces.for_tile(world_pos) \
+		if current_metadata.has("coords") and LocalParcel.is_center(parcel) else null
 	if authored_config:
 		_procedural_template = map_template
 		map_template = _authored_template(authored_config)

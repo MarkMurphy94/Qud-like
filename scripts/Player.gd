@@ -295,11 +295,20 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Every movement source goes through this one gate, so keyboard and mouse
 ## movement obey identical rules. Walking into a hostile attacks it instead —
 ## bump-to-attack — while neutrals simply block (use `ui_attack` to hit those).
-func try_step(dir: Vector2i) -> bool:
+func try_step(dir: Vector2i, allow_map_exit: bool = false) -> bool:
 	if dir == Vector2i.ZERO or not can_act():
 		return false
 
-	var target_tile := get_current_tile() + dir
+	var from_tile := get_current_tile()
+	var target_tile := from_tile + dir
+
+	if in_local_area and not world_map.bounds.has_point(target_tile):
+		if allow_map_exit and get_parent().has_method("travel_to_adjacent_map"):
+			cancel_navigation()
+			_face(dir)
+			get_parent().travel_to_adjacent_map(dir)
+			return true
+		return false
 
 	# Bodies are checked before terrain so the bump reads the same whether the
 	# NPC is standing on grass or in a doorway.
@@ -317,10 +326,33 @@ func try_step(dir: Vector2i) -> bool:
 	_face(dir)
 	_move_to_tile(target_tile)
 	if in_local_area:
+		_announce_map_edge(from_tile, target_tile)
 		TurnManager.take_player_action()
 	else:
 		TurnManager.take_player_action(TurnManager.TICKS_PER_ACTION * TurnManager.OVERWORLD_STEP_TURNS)
 	return true
+
+
+## Directions in which `tile` sits on the outermost ring of the local map.
+func _map_edges_at(tile: Vector2i) -> Array[Vector2i]:
+	var edges: Array[Vector2i] = []
+	for dir: Vector2i in MOVE_ACTIONS.values():
+		if not world_map.bounds.has_point(tile + dir):
+			edges.append(dir)
+	return edges
+
+
+## On stepping onto the local map's outer ring, say how to cross to the next map.
+func _announce_map_edge(from_tile: Vector2i, to_tile: Vector2i) -> void:
+	var before := _map_edges_at(from_tile)
+	var names: PackedStringArray = []
+	for dir in _map_edges_at(to_tile):
+		if not dir in before:
+			names.append(LocalParcel.direction_name(dir))
+	if names.is_empty():
+		return
+	var which := " or ".join(names)
+	TurnManager.log_message("The land runs on to the %s. Press %s to travel there." % [which, which], "info")
 
 
 ## Is `node` an enemy the player may bump-attack? Openly hostile factions
@@ -369,12 +401,15 @@ func _buffer_movement_input() -> void:
 ## Decide what to do next. Keyboard input always wins over an active mouse
 ## route.
 func _choose_next_step() -> void:
-	var dir := _buffered_dir if _buffered_dir != Vector2i.ZERO else _held_direction()
+	# Only a fresh key press leaves a local map, so holding a direction stops
+	# at the edge instead of running straight through into the next one.
+	var pressed := _buffered_dir != Vector2i.ZERO
+	var dir := _buffered_dir if pressed else _held_direction()
 	_buffered_dir = Vector2i.ZERO
 
 	if dir != Vector2i.ZERO:
 		cancel_navigation()
-		try_step(dir)
+		try_step(dir, pressed)
 		return
 
 	if not _nav_path.is_empty():
