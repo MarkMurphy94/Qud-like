@@ -1139,6 +1139,19 @@ const NPC_TILES := {
 	"spider_drone":       Vector2i(98, 30),
 }
 
+const NPC_STATUS_ICONS := {
+	"guard_alerted_to_hostile": Vector2i(11, 40),
+	"guard_alerted_to_noise": Vector2i(13, 40),
+	"civilian_alerted_to_threat": Vector2i(19, 40),
+	"friendly_alerted_to_player": Vector2i(32, 40), 
+		# either because of a quest, or npc has a message to deliver. 
+		# These NPCs will walk towards the player.
+	"available_known_quest":        Vector2i(44, 40), # main or side quest, but the player has already knows about it
+	"available_unknown_quest":        Vector2i(45, 40), 
+		# side quest the player did not know about previously.
+		# This icon will only appear within a certain radius of the NPC, and will disappear if the player moves away.
+}
+
 ## Atlas coord for a named creature or person, or NO_NPC_TILE when the catalog
 ## has no art registered for it.
 static func npc_atlas(npc_id: String) -> Vector2i:

@@ -2232,11 +2232,19 @@ var mana_regen_per_turn: int = 5        ## Mana restored at the start of each tu
 
 # --- COMBAT INDICATORS ---
 ## Combat UI nodes (created programmatically in _ready)
-var _exclamation_label : Label       = null
 var _hp_bar_container  : Control     = null
 var _hp_bar_bg         : ColorRect   = null
 var _hp_bar_fill       : ColorRect   = null
-	
+
+# --- STATUS ICONS ---
+## Keys of TilesetCatalog.NPC_STATUS_ICONS, the cells of the master sheet drawn
+## above an NPC when its status changes.
+const STATUS_ICONS := Layout.NPC_STATUS_ICONS
+const STATUS_ICON_HOLD_SECONDS := 3.0
+const STATUS_ICON_FADE_SECONDS := 0.4
+var _status_icon: Sprite2D = null
+var _status_icon_tween: Tween = null
+
 func _ready():
 	add_to_group("NPCs")  # Ensure group membership regardless of how the NPC was created
 	rng.randomize()
@@ -2415,6 +2423,7 @@ func set_state(new_state: NPCState, data: Dictionary = {}):
 	state_data = data
 	state_timer = 0.0
 	_enter_state(new_state)
+	_show_state_status_icon(new_state)
 	emit_signal("npc_state_changed", self, old, new_state)
 
 func set_sprite():
@@ -2838,21 +2847,10 @@ func _state_name(s: int) -> String:
 # =============================
 
 func _build_combat_indicators() -> void:
-	"""Create exclamation mark label and HP bar in the NPC's CanvasLayer."""
+	"""Create the HP bar in the NPC's CanvasLayer."""
 	var canvas = get_node_or_null("CanvasLayer")
 	if canvas == null:
 		return
-
-	# ── Exclamation label (red "!") ──────────────────────────────────────
-	_exclamation_label = Label.new()
-	_exclamation_label.text = "!"
-	_exclamation_label.add_theme_font_size_override("font_size", 22)
-	_exclamation_label.add_theme_color_override("font_color", Color(1.0, 0.15, 0.15))
-	_exclamation_label.add_theme_color_override("font_shadow_color", Color.BLACK)
-	_exclamation_label.add_theme_constant_override("shadow_offset_x", 1)
-	_exclamation_label.add_theme_constant_override("shadow_offset_y", 1)
-	_exclamation_label.visible = false
-	canvas.add_child(_exclamation_label)
 
 	# ── HP bar (background + fill) ───────────────────────────────────────
 	_hp_bar_container = Control.new()
@@ -2872,39 +2870,71 @@ func _build_combat_indicators() -> void:
 
 func _update_combat_ui() -> void:
 	"""Reposition and refresh combat indicators every physics frame."""
-	if _exclamation_label == null:
-		return
 	var camera := get_viewport().get_camera_2d()
 	if camera == null:
 		return
 	var screen_pos: Vector2 = get_global_transform_with_canvas().origin
-	# Exclamation: directly above the NPC
-	_exclamation_label.position = screen_pos + Vector2(-6, -44)
-	# HP bar: just below the exclamation
 	if _hp_bar_container:
 		_hp_bar_container.position = screen_pos + Vector2(-16, -26)
 		var ratio: float = float(current_health) / float(max(1, max_health))
 		if _hp_bar_fill:
 			_hp_bar_fill.size.x = 32.0 * clampf(ratio, 0.0, 1.0)
 
-## Show or hide the aggro indicators. Driven by entering/leaving COMBAT, so
-## the "!" pops the moment this NPC actually turns on someone.
+## Show or hide the HP bar. Driven by entering/leaving COMBAT.
 func _set_combat_indicators_visible(visible_now: bool) -> void:
 	if _hp_bar_container:
 		_hp_bar_container.visible = visible_now
-	if _exclamation_label == null:
+
+# =============================
+# STATUS ICONS
+# =============================
+
+## Pop `status` (a key of NPC_STATUS_ICONS) above this NPC; it holds for
+## STATUS_ICON_HOLD_SECONDS, then fades. A new status replaces the current one.
+func show_status_icon(status: String) -> void:
+	if not STATUS_ICONS.has(status):
+		push_warning("Unknown NPC status icon '%s'" % status)
 		return
-	if not visible_now:
-		_exclamation_label.visible = false
-		_exclamation_label.modulate.a = 1.0
+	if npc_sprite == null:
 		return
-	# Blink the "!" once, then let it fade — the HP bar stays for the fight.
-	_exclamation_label.visible = true
-	_exclamation_label.modulate.a = 1.0
-	var tw := create_tween()
-	tw.tween_interval(1.5)
-	tw.tween_property(_exclamation_label, "modulate:a", 0.0, 0.4)
-	tw.finished.connect(func(): _exclamation_label.visible = false)
+	if _status_icon == null:
+		# A child of the sprite so it rides the step tween; it keeps its own
+		# (null) material, so the faction recolour shader never touches it.
+		_status_icon = Sprite2D.new()
+		_status_icon.name = "StatusIcon"
+		_status_icon.texture = npc_sprite.texture
+		_status_icon.region_enabled = true
+		_status_icon.position = Vector2(0, -Layout.TILE_SIZE)
+		_status_icon.z_index = 10
+		npc_sprite.add_child(_status_icon)
+	var coords: Vector2i = STATUS_ICONS[status]
+	_status_icon.region_rect = Rect2(
+		Vector2(coords * Layout.TILE_SIZE),
+		Vector2(Layout.TILE_SIZE, Layout.TILE_SIZE))
+	if _status_icon_tween:
+		_status_icon_tween.kill()
+	_status_icon.modulate.a = 1.0
+	_status_icon.visible = true
+	_status_icon_tween = create_tween()
+	_status_icon_tween.tween_interval(STATUS_ICON_HOLD_SECONDS)
+	_status_icon_tween.tween_property(_status_icon, "modulate:a", 0.0, STATUS_ICON_FADE_SECONDS)
+	_status_icon_tween.tween_callback(_status_icon.hide)
+
+func hide_status_icon() -> void:
+	if _status_icon_tween:
+		_status_icon_tween.kill()
+		_status_icon_tween = null
+	if _status_icon:
+		_status_icon.hide()
+
+func _show_state_status_icon(new_state: int) -> void:
+	match new_state:
+		NPCState.COMBAT:
+			show_status_icon("guard_alerted_to_hostile")
+		NPCState.FLEE:
+			show_status_icon("civilian_alerted_to_threat")
+		NPCState.DEAD:
+			hide_status_icon()
 
 ## Cast `spell` at `target`, spending mana and starting its cooldown.
 ## Returns true if the spell went off (and therefore consumed the turn).
@@ -3019,6 +3049,8 @@ func hear_noise(source_pos: Vector2, intensity: float = 1.0):
 	var dist = global_position.distance_to(source_pos)
 	if dist <= hearing_range * tile_size * intensity:
 		hear_event_cooldown = 2
+		if role == "GUARD" and state != NPCState.COMBAT:
+			show_status_icon("guard_alerted_to_noise")
 		# Mild curiosity: if idle become wander towards approximate location
 		if state in [NPCState.IDLE, NPCState.SLEEP, NPCState.EAT]:
 			target_position = source_pos
