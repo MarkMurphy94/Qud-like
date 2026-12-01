@@ -34,6 +34,12 @@ class_name NPC
 ## - Player interaction (dialogue/trade) goes through `start_interaction()` /
 ##   `end_interaction()`, triggered by the Player's interact-radius detection.
 
+const ATTITUDE_HOSTILE := "hostile"
+const ATTITUDE_NEUTRAL := "neutral"
+const ATTITUDE_FRIENDLY := "friendly"
+## relationships["player"] at or beyond ± this reads as friendly / hostile.
+const RELATIONSHIP_ATTITUDE_THRESHOLD := 50
+
 ## Optional config resource to auto-apply settings from a config resource (useful for type templates, unique NPCs, or loading an NPC programmatically from a saved config)
 # @export var auto_set_config: NPCConfig 
 
@@ -2232,7 +2238,10 @@ var mana_regen_per_turn: int = 5        ## Mana restored at the start of each tu
 
 # --- COMBAT INDICATORS ---
 ## Combat UI nodes (created programmatically in _ready)
-var _hp_bar_container  : Control     = null
+const HP_BAR_SIZE := Vector2(14, 2)
+const HP_BAR_HOSTILE := Color(0.85, 0.15, 0.15)
+const HP_BAR_FRIENDLY := Color(0.25, 0.8, 0.3)
+var _hp_bar_container  : Node2D      = null
 var _hp_bar_bg         : ColorRect   = null
 var _hp_bar_fill       : ColorRect   = null
 
@@ -2276,7 +2285,6 @@ func _process(_delta: float) -> void:
 	if state == NPCState.DEAD:
 		return
 	_update_debug()
-	_update_combat_ui()
 
 ## One action. Called by TurnManager as often as this NPC's speed affords.
 ## Returns the world-time cost of what it did, in ticks.
@@ -2424,6 +2432,7 @@ func set_state(new_state: NPCState, data: Dictionary = {}):
 	state_timer = 0.0
 	_enter_state(new_state)
 	_show_state_status_icon(new_state)
+	_refresh_health_bar()
 	emit_signal("npc_state_changed", self, old, new_state)
 
 func set_sprite():
@@ -2501,11 +2510,9 @@ func _enter_state(s: int):
 			# Ensure we still have a valid target
 			if not is_instance_valid(current_target):
 				current_target = player_reference
-			_set_combat_indicators_visible(true)
 
-func _exit_state(s: int):
-	if s == NPCState.COMBAT:
-		_set_combat_indicators_visible(false)
+func _exit_state(_s: int):
+	pass
 
 func _update_schedule(force: bool = false):
 	# World time is the only clock: one hour passes every
@@ -2846,44 +2853,54 @@ func _state_name(s: int) -> String:
 # TURN-BASED COMBAT SUPPORT
 # =============================
 
+## Builds the world-space HP bar under the sprite. A child of npc_sprite so it
+## rides the step tween, like the status icon.
 func _build_combat_indicators() -> void:
-	"""Create the HP bar in the NPC's CanvasLayer."""
-	var canvas = get_node_or_null("CanvasLayer")
-	if canvas == null:
+	if npc_sprite == null:
 		return
-
-	# ── HP bar (background + fill) ───────────────────────────────────────
-	_hp_bar_container = Control.new()
-	_hp_bar_container.custom_minimum_size = Vector2(32, 5)
+	_hp_bar_container = Node2D.new()
+	_hp_bar_container.name = "HealthBar"
+	_hp_bar_container.position = Vector2(-HP_BAR_SIZE.x * 0.5, Layout.TILE_SIZE * 0.5 + 1)
+	_hp_bar_container.z_index = 10
 	_hp_bar_container.visible = false
-	canvas.add_child(_hp_bar_container)
+	npc_sprite.add_child(_hp_bar_container)
 
 	_hp_bar_bg = ColorRect.new()
-	_hp_bar_bg.color = Color(0.2, 0.2, 0.2)
-	_hp_bar_bg.size = Vector2(32, 5)
+	_hp_bar_bg.color = Color(0.1, 0.1, 0.1, 0.85)
+	_hp_bar_bg.size = HP_BAR_SIZE
+	_hp_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hp_bar_container.add_child(_hp_bar_bg)
 
 	_hp_bar_fill = ColorRect.new()
-	_hp_bar_fill.color = Color(0.85, 0.15, 0.15)
-	_hp_bar_fill.size = Vector2(32, 5)
+	_hp_bar_fill.size = HP_BAR_SIZE
+	_hp_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hp_bar_container.add_child(_hp_bar_fill)
 
-func _update_combat_ui() -> void:
-	"""Reposition and refresh combat indicators every physics frame."""
-	var camera := get_viewport().get_camera_2d()
-	if camera == null:
+## Shown while in COMBAT, red under hostiles and green under friends. Neutrals
+## get no bar. Called on state changes and damage — attitude only moves then.
+func _refresh_health_bar() -> void:
+	if _hp_bar_container == null:
 		return
-	var screen_pos: Vector2 = get_global_transform_with_canvas().origin
-	if _hp_bar_container:
-		_hp_bar_container.position = screen_pos + Vector2(-16, -26)
-		var ratio: float = float(current_health) / float(max(1, max_health))
-		if _hp_bar_fill:
-			_hp_bar_fill.size.x = 32.0 * clampf(ratio, 0.0, 1.0)
+	var attitude := attitude_to_player()
+	var show_bar := state == NPCState.COMBAT and attitude != ATTITUDE_NEUTRAL
+	_hp_bar_container.visible = show_bar
+	if not show_bar:
+		return
+	_hp_bar_fill.color = HP_BAR_HOSTILE if attitude == ATTITUDE_HOSTILE else HP_BAR_FRIENDLY
+	var ratio := clampf(float(current_health) / float(maxi(1, max_health)), 0.0, 1.0)
+	_hp_bar_fill.size.x = HP_BAR_SIZE.x * ratio
 
-## Show or hide the HP bar. Driven by entering/leaving COMBAT.
-func _set_combat_indicators_visible(visible_now: bool) -> void:
-	if _hp_bar_container:
-		_hp_bar_container.visible = visible_now
+## "hostile", "neutral" or "friendly" — how this NPC stands with the player.
+func attitude_to_player() -> String:
+	if player_reference == null or not is_instance_valid(player_reference):
+		player_reference = _find_player()
+	var regard: int = int(relationships.get("player", 0))
+	if (player_reference and is_hostile_toward(player_reference)) or regard <= -RELATIONSHIP_ATTITUDE_THRESHOLD:
+		return ATTITUDE_HOSTILE
+	if regard >= RELATIONSHIP_ATTITUDE_THRESHOLD \
+			or (state == NPCState.FOLLOW and player_reference and current_target == player_reference):
+		return ATTITUDE_FRIENDLY
+	return ATTITUDE_NEUTRAL
 
 # =============================
 # STATUS ICONS
@@ -3031,7 +3048,6 @@ func take_damage(amount: int, source: Node2D = null):
 		_drop_belongings()
 		emit_signal("npc_died", self)
 		velocity = Vector2.ZERO
-		_set_combat_indicators_visible(false)
 		TurnManager.log_message("%s has been slain!" % get_display_name(), "death")
 		return
 	# Reaction: set combat target or flee
@@ -3042,6 +3058,7 @@ func take_damage(amount: int, source: Node2D = null):
 		elif role in ["CIVILIAN", "WILDLIFE", "MERCHANT", "NOBLE"]:
 			threat_source = source
 			set_state(NPCState.FLEE)
+	_refresh_health_bar()
 
 func hear_noise(source_pos: Vector2, intensity: float = 1.0):
 	if intensity <= 0 or hear_event_cooldown > 0:

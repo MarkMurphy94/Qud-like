@@ -17,6 +17,12 @@ const ACTION_ATTACK := &"attack"
 const ACTION_OPEN := &"open"
 const ACTION_PICKUP := &"pickup"
 
+const ATTITUDE_COLOURS := {
+	NPC.ATTITUDE_HOSTILE: Color(0.9, 0.2, 0.2),
+	NPC.ATTITUDE_NEUTRAL: Color(0.78, 0.78, 0.78),
+	NPC.ATTITUDE_FRIENDLY: Color(0.3, 0.85, 0.35),
+}
+
 ## What the currently shown menu refers to.
 var target: Node = null
 
@@ -57,10 +63,12 @@ func open_for(for_target: Node, at: Vector2) -> bool:
 
 
 func _build_npc_menu(npc: NPC) -> void:
-	_add_header(npc.get_display_name())
 	if not npc.is_alive():
+		_add_header(npc.get_display_name())
 		_add("Inspect", ACTION_INSPECT)
 		return
+	var attitude := npc.attitude_to_player()
+	_add_header(npc.get_display_name(), attitude, ATTITUDE_COLOURS.get(attitude, Color.WHITE))
 	# Someone already swinging at you is past the point of conversation.
 	if not npc.is_hostile_toward(_player()):
 		_add("Talk", ACTION_TALK)
@@ -81,10 +89,13 @@ func _build_item_menu(world_item: WorldItem) -> void:
 
 
 ## A disabled entry naming the target, so the menu says what it belongs to.
-func _add_header(text: String) -> void:
+## `subtitle` is drawn on the separator beneath it — PopupMenu can't colour a
+## single item's text, but a labelled separator takes its own colour.
+func _add_header(text: String, subtitle: String = "", subtitle_colour: Color = Color.WHITE) -> void:
 	add_item(text, -1)
 	set_item_disabled(item_count - 1, true)
-	add_separator()
+	add_theme_color_override("font_separator_color", subtitle_colour)
+	add_separator(subtitle)
 
 
 func _add(label: String, action: StringName) -> void:
