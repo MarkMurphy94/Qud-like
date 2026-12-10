@@ -562,12 +562,18 @@ static func _build_profiles() -> Dictionary:
 			"move_speed": 36.0,
 			"move_interval": 0.7,
 			"wander_radius": 4.0,
-			"sprite_atlas_coords": NPC_TILES["pharaoh"],
+			"sprite_atlas_coords": NPC_TILES["king"],
 			"behavior": "stay_in_manor",
 			"role": "NOBLE",
 			"dialogue": "noble_dialogue",
 			"can_trade": false,
 			"stats": {"strength": 8, "agility": 8, "intelligence": 14, "endurance": 8, "charisma": 14}
+		},
+		"queen_duchess": {
+			"move_speed": 42.0,
+			"sprite_atlas_coords": NPC_TILES["queen_duchess"],
+			"role": "NOBLE",
+			"stats": {"strength": 8, "agility": 8, "intelligence": 14, "endurance": 10, "charisma": 14}
 		},
 		"lord": {
 			"move_speed": 36.0,
@@ -595,7 +601,7 @@ static func _build_profiles() -> Dictionary:
 			"move_speed": 36.0,
 			"move_interval": 0.7,
 			"wander_radius": 4.0,
-			"sprite_atlas_coords": NPC_TILES["naval_officer"],
+			"sprite_atlas_coords": NPC_TILES["duke"],
 			"behavior": "stay_in_manor",
 			"role": "NOBLE",
 			"dialogue": "noble_dialogue",
@@ -630,12 +636,12 @@ static func _build_profiles() -> Dictionary:
 			"stats": {"strength": 8, "agility": 8, "intelligence": 14, "endurance": 10, "charisma": 14}
 		},
 		# -- far_east --
-		"shrine_maiden": {
-			"move_speed": 42.0,
-			"sprite_atlas_coords": NPC_TILES["shrine_maiden"],
-			"role": "CLERGY",
-			"stats": {"strength": 8, "agility": 8, "intelligence": 14, "endurance": 10, "charisma": 14}
-		},
+		# "shrine_maiden": {
+		# 	"move_speed": 42.0,
+		# 	"sprite_atlas_coords": NPC_TILES["shrine_maiden"],
+		# 	"role": "CLERGY",
+		# 	"stats": {"strength": 8, "agility": 8, "intelligence": 14, "endurance": 10, "charisma": 14}
+		# },
 		"pilgrim": {
 			"move_speed": 42.0,
 			"sprite_atlas_coords": NPC_TILES["pilgrim"],
@@ -685,12 +691,12 @@ static func _build_profiles() -> Dictionary:
 			"can_trade": false,
 			"stats": {"strength": 12, "agility": 14, "intelligence": 8, "endurance": 10, "charisma": 6}
 		},
-		"thief": {
-			"move_speed": 78.0,
-			"sprite_atlas_coords": NPC_TILES["rogue"],
-			"role": "OUTLAW",
-			"stats": {"strength": 8, "agility": 16, "intelligence": 12, "endurance": 8, "charisma": 10}
-		},
+		# "thief": {
+		# 	"move_speed": 78.0,
+		# 	"sprite_atlas_coords": NPC_TILES["rogue"],
+		# 	"role": "OUTLAW",
+		# 	"stats": {"strength": 8, "agility": 16, "intelligence": 12, "endurance": 8, "charisma": 10}
+		# },
 		"elven_rogue": {
 			"move_speed": 80.0,
 			"sprite_atlas_coords": NPC_TILES["adventurer"],

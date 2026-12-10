@@ -872,7 +872,7 @@ const NPC_TILES := {
 	"battlemage":         Vector2i(11, 33),  # npc.gd: SOLDIER/battlemage
 	"trident_warrior":    Vector2i(12, 33),
 	"halberdier":         Vector2i(13, 33),
-	"rogue":              Vector2i(14, 33),  # sits in the gutter column past the band
+	"king":              Vector2i(14, 33),  # sits in the gutter column past the band
 
 	# ---- mediterranean_fantasy (cols 16..19) ----
 	# animals — row 27
@@ -1063,8 +1063,8 @@ const NPC_TILES := {
 	"marauder":           Vector2i(70, 33),
 	"pirate":             Vector2i(71, 33),  # npc.gd: BANDIT/default
 	"buccaneer":          Vector2i(72, 33),
-	"naval_officer":      Vector2i(73, 33),
-	"corsair":            Vector2i(74, 33),
+	"corsair":      	  Vector2i(73, 33),
+	"duke":            	  Vector2i(74, 33),
 
 	# ---- desert_culture (cols 77..82) ----
 	# animals — row 27
@@ -1126,7 +1126,7 @@ const NPC_TILES := {
 	"samurai_blue":       Vector2i(96, 32),
 	# people — row 33
 	"geisha":             Vector2i(89, 33),  # npc.gd: MERCHANT/default
-	"shrine_maiden":      Vector2i(90, 33),
+	"queen_duchess":      Vector2i(90, 33),
 	"eastern_noble":      Vector2i(91, 33),  # npc.gd: NOBLE/default
 	"rice_farmer":        Vector2i(92, 33),  # npc.gd: PEASANT/default, innkeeper, shopkeeper
 	"rice_farmer_woman":  Vector2i(93, 33),
