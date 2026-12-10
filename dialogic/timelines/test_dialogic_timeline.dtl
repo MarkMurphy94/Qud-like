@@ -1,13 +1,16 @@
-test_character: You lost friend?
-- yes
-	test_character: oh well. looking to trade?
-	- yes
-		[signal arg="start_trade"]
-	- no
-		test_character: then piss off!
-- no
-	test_character: oh good. Looking to trade?
-	- yes
-		[signal arg="start_trade"]
-	- no
-		test_character: then piss off!
+test_character: Aye?
+- Hello
+	test_character: Good day t'ye...
+- Your lord should treat you better
+	test_character: Gee that'll be the day.
+	set {class_relationships.peasant_standing} += 1.0
+- filthy peasant
+	test_character: Get back to yer fancy castle with ye then!
+	set {class_relationships.peasant_standing} -= 1.0
+- Goodbye
+	[end_timeline]
+# #	test_character: Looking to trade?
+# #	- yes
+# #		[signal arg="start_trade"]
+# #	- no
+# #		test_character: Good day t'you...

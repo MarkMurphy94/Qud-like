@@ -1,0 +1,9 @@
+Groff_Giver_of_Tasks: Blessed be! Sir! I need your help!
+- What do you need?
+	Groff_Giver_of_Tasks: I simply have too many things to do! If you can find it in your heart, could you deliver this to Rogsby the blacksmith in Dale?
+	- Fine.
+		Groff_Giver_of_Tasks: Bless you! Bless you sir! See me when you return, and I will reward you handsomely!
+	- Friend, that is much too far.
+		Groff_Giver_of_Tasks: Woe is me! I simply have too much to do!
+		[end_timeline]
+- I don't have time for this.

@@ -39,10 +39,18 @@ gdscript/warnings/integer_division=0
 [dialogic]
 
 directories/dch_directory={
+"Alotoch": "res://dialogic/timelines/Alotoch.dch",
+"Groff_Giver_of_Tasks": "res://dialogic/timelines/Groff_Giver_of_Tasks.dch",
+"noble": "res://dialogic/timelines/noble.dch",
+"steward": "res://dialogic/timelines/steward.dch",
 "test_character": "res://dialogic/characters/test_character.dch"
 }
 directories/dtl_directory={
-"test_dialogic_timeline": "res://dialogic/timelines/test_dialogic_timeline.dtl"
+"demo_quest": "res://dialogic/timelines/demo_quest.dtl",
+"noble_dialog_template": "res://dialogic/timelines/noble_dialog_template.dtl",
+"steward_dialog_template": "res://dialogic/timelines/steward_dialog_template.dtl",
+"test_dialogic_timeline": "res://dialogic/timelines/test_dialogic_timeline.dtl",
+"test_timeline_2": "res://dialogic/timelines/test_timeline_2.dtl"
 }
 layout/style_directory={}
 glossary/default_case_sensitive=true
@@ -81,7 +89,18 @@ audio/channel_defaults={
 "volume": 0.0
 }
 }
-variables={}
+variables={
+"class_relationships": {
+"peasant_standing": 5
+},
+"npc_random_peasant_openers": {
+"opener1": ""
+},
+"npc_relationships": {
+"NewVar": ""
+},
+"quests": {}
+}
 
 [editor_plugins]
 
