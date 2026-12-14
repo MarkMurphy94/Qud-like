@@ -130,7 +130,7 @@ text = "II"
 [node name="inventory" type="Button" parent="MarginContainer/VBoxContainer/TopContainer" unique_id=1119949339]
 layout_mode = 2
 size_flags_vertical = 0
-text = "Inventory"
+text = "Player"
 
 [node name="VerticalSpacer" type="Control" parent="MarginContainer/VBoxContainer" unique_id=1132480012]
 layout_mode = 2

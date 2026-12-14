@@ -165,6 +165,7 @@ func populate_local_map(metadata, area_place: Place) -> void:
 		spawn_settlement_npcs()
 	else:
 		spawn_wilderness_npcs()
+	spawn_important_npcs()
 	spawn_ambient_items()
 
 ## Accepts a TileMetadata resource or a plain Dictionary, mirroring
@@ -248,6 +249,37 @@ func spawn_settlement_npcs(density_override: int = -1) -> void:
 			var npc := _spawn_npc(npc_type, world_pos, "", npc_id)
 			npc.set_locations(world_pos)
 			spawned_npcs.append(npc)
+
+
+## The named residents an authored place lists in MapConfig.important_npcs.
+## MapGenerator only sets authored_config for an authored tile's centre parcel.
+## Killed ones come back on the next visit until NPC deaths are persisted.
+func spawn_important_npcs() -> void:
+	if _map == null or _map.authored_config == null:
+		return
+	var centre := Vector2i(MapGenerator.WIDTH / 2, MapGenerator.HEIGHT / 2)
+	var configs: Array[NPCConfig] = _map.authored_config.important_npcs
+	for i in configs.size():
+		var config := configs[i]
+		if config == null:
+			continue
+		var npc_id := config.npc_id
+		if npc_id.is_empty():
+			npc_id = "%s/important.%d" % [_area_key(), i]
+			push_warning("[NPCSpawner] important_npcs[%d] of %s has no npc_id; quests can't find it" % [i, _map.authored_config.resource_path])
+		var cell := config.spawn_cell if config.spawn_cell.x >= 0 and config.spawn_cell.y >= 0 else centre
+		var tile := cell if _map.is_walkable(cell) and not TurnManager.is_tile_occupied(cell) else _free_tile_near(cell)
+		var world_pos := _map.tile_to_world(tile)
+		var npc := _spawn_npc(config.npc_type, world_pos, config.npc_variant, npc_id, _preconfigure_important.bind(config))
+		npc.apply_auto_set_config(config)
+		npc.set_locations(world_pos)
+		spawned_npcs.append(npc)
+
+
+func _preconfigure_important(npc: NPC, config: NPCConfig) -> void:
+	npc.npc_name = config.npc_name
+	if config.faction != "":
+		npc.faction = config.faction
 
 
 ## Stands the keeper of each functional building inside it and ties them to its
@@ -440,7 +472,9 @@ func _wilderness_npc_type() -> MainGameState.NpcType:
 
 # ─── Shared helpers ────────────────────────────────────────────────────────────
 
-func _spawn_npc(npc_type: MainGameState.NpcType, world_pos: Vector2, variant: String = "", npc_id: String = "") -> NPC:
+## `configure`, if given, is called with the NPC just before add_child, for
+## anything its _ready reads (name, faction).
+func _spawn_npc(npc_type: MainGameState.NpcType, world_pos: Vector2, variant: String = "", npc_id: String = "", configure := Callable()) -> NPC:
 	var inst: NPC = npc_scene.instantiate()
 	inst.npc_type = npc_type
 	if variant.is_empty():
@@ -457,6 +491,8 @@ func _spawn_npc(npc_type: MainGameState.NpcType, world_pos: Vector2, variant: St
 	# Type, variant, id, culture and faction are all set before add_child, so the
 	# NPC's own _ready applies the profile, paints on its livery, and generates a
 	# name seeded off that id — the same NPC comes back the same on every revisit.
+	if configure.is_valid():
+		configure.call(inst)
 	add_child(inst)
 	inst.global_position = world_pos
 	inst.add_to_group("NPCs")

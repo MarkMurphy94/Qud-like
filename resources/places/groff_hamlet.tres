@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="MapConfig" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://resources/map_config.gd" id="1_config"]
+[ext_resource type="Script" path="res://resources/npc_config.gd" id="2_npc"]
+
+[sub_resource type="Resource" id="Resource_groff"]
+script = ExtResource("2_npc")
+npc_type = 0
+npc_id = "groff"
+npc_name = "Groff, the Busy"
+dialogue_timeline = "demo_quest"
+
+[sub_resource type="Resource" id="Resource_rogsby"]
+script = ExtResource("2_npc")
+npc_type = 0
+npc_id = "rogsby"
+npc_name = "Rogsby the Blacksmith"
+dialogue_timeline = "rogsby"
+
+[resource]
+script = ExtResource("1_config")
+map_name = "Groff's Hamlet"
+map_type = 1
+building_density = 1
+important_npcs = Array[ExtResource("2_npc")]([SubResource("Resource_groff"), SubResource("Resource_rogsby")])
+overworld_tile = Vector2i(27, 53)
+SEED = 52711

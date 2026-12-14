@@ -1,51 +1,28 @@
-extends CanvasLayer
+extends VBoxContainer
+class_name QuestPanel
 
-## Quest log (J). Pauses the tree while open, like the inventory screen.
-
-signal quest_log_closed
+## The quest page of the player screen: Active / Completed / Failed lists, the
+## selected quest's details, and a Track button for the HUD tracker.
 
 const TAB_STATES := [QuestData.State.ACTIVE, QuestData.State.COMPLETED, QuestData.State.FAILED]
 
-@onready var tabs: TabBar = $Panel/Margin/VBox/Tabs
-@onready var quest_list: ItemList = $Panel/Margin/VBox/Body/QuestList
-@onready var details: RichTextLabel = $Panel/Margin/VBox/Body/Details
-@onready var track_button: Button = $Panel/Margin/VBox/Buttons/TrackButton
-@onready var close_button: Button = $Panel/Margin/VBox/Buttons/CloseButton
+@onready var tabs: TabBar = $Tabs
+@onready var quest_list: ItemList = $Body/QuestList
+@onready var details: RichTextLabel = $Body/Details
+@onready var track_button: Button = $Buttons/TrackButton
 
 var _shown_ids: Array[String] = []
 
 
 func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
-	visible = false
-	tabs.tab_changed.connect(func(_i): _rebuild_list())
+	tabs.tab_changed.connect(func(_i): refresh())
 	quest_list.item_selected.connect(func(_i): _show_selected())
 	track_button.pressed.connect(_on_track_pressed)
-	close_button.pressed.connect(close_log)
 	QuestManager.quests_changed.connect(_on_quests_changed)
+	visibility_changed.connect(_on_quests_changed)
 
 
-func _input(event: InputEvent) -> void:
-	if not visible:
-		return
-	if event.is_action_pressed("ui_quest_log") or event.is_action_pressed("ui_cancel"):
-		close_log()
-		get_viewport().set_input_as_handled()
-
-
-func open_log() -> void:
-	visible = true
-	get_tree().paused = true
-	_rebuild_list()
-
-
-func close_log() -> void:
-	visible = false
-	get_tree().paused = false
-	quest_log_closed.emit()
-
-
-func _rebuild_list() -> void:
+func refresh() -> void:
 	var selected_id := _selected_id()
 	quest_list.clear()
 	_shown_ids = QuestManager.quests_in_state(TAB_STATES[tabs.current_tab])
@@ -82,8 +59,8 @@ func _show_selected() -> void:
 
 
 func _on_quests_changed() -> void:
-	if visible:
-		_rebuild_list()
+	if is_visible_in_tree():
+		refresh()
 
 
 func _selected_id() -> String:

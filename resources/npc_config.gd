@@ -21,7 +21,12 @@ var sprite_node_pos_tween: Tween
 @export_group("NPC stats and behavior")
 @export var npc_id: String = "" # Unique identifier
 @export var npc_name: String = ""
-@export var role: String = "CIVILIAN" # What the NPC does — see NPC.role
+## Empty keeps the role of the type/variant profile.
+@export var role: String = "" # What the NPC does — see NPC.role
+## Dialogic timeline opened when the player talks to this NPC, e.g. "demo_quest".
+@export var dialogue_timeline: String = ""
+## Local-map cell an authored place stands this NPC on; (-1, -1) means the map centre.
+@export var spawn_cell: Vector2i = Vector2i(-1, -1)
 @export var faction: String = "" # `faction_id` from resources/factions/, or "" for nobody
 @export var relationships: Dictionary = {} # NPC ID or faction -> relationship value (-100 to 100)
 @export var stats: Dictionary = {

@@ -1,6 +1,7 @@
 [gd_scene format=3 uid="uid://dqmded0qrgga8"]
 
 [ext_resource type="Script" uid="uid://cwmqols8ylyy0" path="res://scripts/inventory_screen.gd" id="1_inventory_screen"]
+[ext_resource type="PackedScene" path="res://scenes/quest_panel.tscn" id="2_quest_panel"]
 
 [node name="InventoryScreen" type="CanvasLayer" unique_id=1190164896]
 process_mode = 3
@@ -40,7 +41,7 @@ layout_mode = 2
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 24
-text = "Inventory"
+text = "Player"
 
 [node name="SpellBookButton" type="Button" parent="Panel/MarginContainer/VBoxContainer/TitleBar" unique_id=794578842]
 layout_mode = 2
@@ -49,6 +50,13 @@ text = "Spell Book"
 [node name="CloseButton" type="Button" parent="Panel/MarginContainer/VBoxContainer/TitleBar" unique_id=66046736]
 layout_mode = 2
 text = "Close [ESC]"
+
+[node name="PageTabs" type="TabBar" parent="Panel/MarginContainer/VBoxContainer"]
+layout_mode = 2
+current_tab = 0
+tab_count = 2
+tab_0/title = "Inventory"
+tab_1/title = "Quests"
 
 [node name="TopBar" type="HBoxContainer" parent="Panel/MarginContainer/VBoxContainer" unique_id=495269835]
 layout_mode = 2
@@ -81,6 +89,10 @@ size_flags_vertical = 3
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 8
 columns = 6
+
+[node name="QuestPanel" parent="Panel/MarginContainer/VBoxContainer" instance=ExtResource("2_quest_panel")]
+visible = false
+layout_mode = 2
 
 [node name="BottomPanel" type="HBoxContainer" parent="Panel/MarginContainer/VBoxContainer" unique_id=342309515]
 layout_mode = 2

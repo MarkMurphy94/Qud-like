@@ -593,6 +593,7 @@ func _load_local_map(tile: Vector2i, parcel: Vector2i, arrival: Vector2i) -> voi
 
 	var meta := _build_parcel_metadata(tile, parcel)
 	local_scene.generate_local_map(meta)
+	local_scene.clear_around_doors()
 	current_place = local_scene.build_place()
 	print("[MainGame] Place:\n%s" % current_place.describe())
 	QuestManager.on_place_entered(current_place)
@@ -604,7 +605,11 @@ func _load_local_map(tile: Vector2i, parcel: Vector2i, arrival: Vector2i) -> voi
 	# Freshly painted tile collision registers on the next physics step — wait
 	# for it so spawn placement and the nav grid see the real geometry.
 	await get_tree().physics_frame
-	var spawn: Vector2i = local_scene.nearest_walkable(arrival)
+	var spawn: Vector2i = local_scene.player_arrival_cell(arrival)
+	if local_scene.clear_blocking_around(spawn, true) > 0:
+		# Erased tiles drop their collision on the next physics step; the nav
+		# grid built below has to see the cleared ground.
+		await get_tree().physics_frame
 	player.global_position = local_scene.tile_to_world(spawn)
 	player.snap_to_grid()
 	player.update_camera_limits()

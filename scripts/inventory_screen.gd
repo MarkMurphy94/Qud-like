@@ -24,6 +24,14 @@ signal inventory_closed
 @onready var drop_button: Button = $Panel/MarginContainer/VBoxContainer/BottomPanel/ActionButtons/DropButton
 @onready var drop_amount: SpinBox = $Panel/MarginContainer/VBoxContainer/BottomPanel/ActionButtons/DropAmount
 @onready var take_button: Button = $Panel/MarginContainer/VBoxContainer/BottomPanel/ActionButtons/TakeButton
+@onready var page_tabs: TabBar = $Panel/MarginContainer/VBoxContainer/PageTabs
+@onready var top_bar: HBoxContainer = $Panel/MarginContainer/VBoxContainer/TopBar
+@onready var item_scroll: ScrollContainer = $Panel/MarginContainer/VBoxContainer/ScrollContainer
+@onready var bottom_panel: HBoxContainer = $Panel/MarginContainer/VBoxContainer/BottomPanel
+@onready var quest_panel: QuestPanel = $Panel/MarginContainer/VBoxContainer/QuestPanel
+
+## Pages of the player screen, in PageTabs order.
+enum Page { INVENTORY, QUESTS }
 
 ## Reference to the inventory being displayed
 var inventory: Inventory = null
@@ -57,6 +65,7 @@ func _ready():
 	use_button.pressed.connect(_on_use_button_pressed)
 	drop_button.pressed.connect(_on_drop_button_pressed)
 	sort_option.item_selected.connect(_on_sort_option_selected)
+	page_tabs.tab_changed.connect(func(tab): show_page(tab))
 	
 	# Setup sort options
 	sort_option.clear()
@@ -84,15 +93,39 @@ func _input(event):
 	if not visible:
 		return
 	
-	# Close inventory with ESC or inventory key
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_inventory"):
+	# I and J flip to their own page, or close the screen when already on it.
+	if event.is_action_pressed("ui_cancel"):
 		_on_close_button_pressed()
-		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("ui_inventory"):
+		_toggle_page(Page.INVENTORY)
+	elif event.is_action_pressed("ui_quest_log") and not _container_mode:
+		_toggle_page(Page.QUESTS)
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 
-func open_inventory(player_inventory: Inventory):
+func _toggle_page(page: Page) -> void:
+	if page_tabs.current_tab == page:
+		_on_close_button_pressed()
+	else:
+		show_page(page)
+
+
+func show_page(page: Page) -> void:
+	if page_tabs.current_tab != page:
+		page_tabs.current_tab = page
+	var on_inventory := page == Page.INVENTORY
+	top_bar.visible = on_inventory
+	item_scroll.visible = on_inventory
+	bottom_panel.visible = on_inventory
+	quest_panel.visible = not on_inventory
+
+
+func open_inventory(player_inventory: Inventory, page: Page = Page.INVENTORY):
 	"""Open the inventory screen and display the given inventory"""
 	inventory = player_inventory
+	show_page(page)
 	
 	if not inventory:
 		push_error("[InventoryScreen] Cannot open with null inventory")
@@ -117,6 +150,8 @@ func open_as_container(container: ItemContainer, player: Node) -> void:
 
 	title_label.text = container.container_label
 	spell_book_button.visible = false
+	show_page(Page.INVENTORY)
+	page_tabs.visible = false
 
 	# Swap action buttons: hide player-inventory actions, show Take
 	use_button.visible = false
@@ -139,8 +174,9 @@ func _exit_container_mode() -> void:
 	_container_mode = false
 	_container_source = null
 	_container_player = null
-	title_label.text = "Inventory"
+	title_label.text = "Player"
 	spell_book_button.visible = true
+	page_tabs.visible = true
 	use_button.visible = true
 	drop_button.visible = true
 	take_button.visible = false

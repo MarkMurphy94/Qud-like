@@ -1,0 +1,38 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/quests/quest_panel.gd" id="1_script"]
+
+[node name="QuestPanel" type="VBoxContainer"]
+size_flags_vertical = 3
+script = ExtResource("1_script")
+
+[node name="Tabs" type="TabBar" parent="."]
+layout_mode = 2
+current_tab = 0
+tab_count = 3
+tab_0/title = "Active"
+tab_1/title = "Completed"
+tab_2/title = "Failed"
+
+[node name="Body" type="HBoxContainer" parent="."]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 12
+
+[node name="QuestList" type="ItemList" parent="Body"]
+custom_minimum_size = Vector2(220, 0)
+layout_mode = 2
+
+[node name="Details" type="RichTextLabel" parent="Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+bbcode_enabled = true
+scroll_active = true
+
+[node name="Buttons" type="HBoxContainer" parent="."]
+layout_mode = 2
+alignment = 2
+
+[node name="TrackButton" type="Button" parent="Buttons"]
+layout_mode = 2
+text = "Track"

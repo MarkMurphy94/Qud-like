@@ -214,9 +214,9 @@ func _process(_delta: float) -> void:
 		return
 	if Input.is_action_just_pressed("ui_inventory"):
 		_toggle_inventory_screen()
-	if Input.is_action_just_pressed("ui_quest_log") and quest_log and not _is_ui_open() \
+	if Input.is_action_just_pressed("ui_quest_log") and inventory_screen and not _is_ui_open() \
 			and Dialogic.current_timeline == null:
-		quest_log.open_log()
+		inventory_screen.open_inventory(inventory, InventoryScreen.Page.QUESTS)
 	if Input.is_action_just_pressed("ui_interact"):
 		_try_interact()
 	if Input.is_action_just_pressed("ui_descend"):
@@ -814,7 +814,6 @@ func _is_ui_open() -> bool:
 	return (inventory_screen != null and inventory_screen.visible) \
 		or (spell_book_screen != null and spell_book_screen.visible) \
 		or (trade_screen != null and trade_screen.visible) \
-		or (quest_log != null and quest_log.visible) \
 		or (_context_menu != null and _context_menu.visible) \
 		or (_attack_confirm != null and _attack_confirm.visible)
 
@@ -1562,7 +1561,6 @@ func unequip_slot(slot: String) -> Item:
 var inventory_screen = null
 var spell_book_screen = null
 var trade_screen = null
-var quest_log = null
 
 func _setup_inventory_screen():
 	"""Load and setup the inventory screen"""
@@ -1593,10 +1591,6 @@ func _setup_inventory_screen():
 	else:
 		push_error("Failed to load trade_screen.tscn")
 
-	var quest_log_scene = load("res://scenes/quest_log.tscn")
-	if quest_log_scene:
-		quest_log = quest_log_scene.instantiate()
-		add_child(quest_log)
 	var quest_tracker_scene = load("res://scenes/quest_tracker.tscn")
 	if quest_tracker_scene:
 		add_child(quest_tracker_scene.instantiate())

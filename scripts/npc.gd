@@ -305,50 +305,6 @@ static func _build_profiles() -> Dictionary:
 			"role": "GUARD",
 			"stats": {"strength": 14, "agility": 12, "intelligence": 8, "endurance": 14, "charisma": 8}
 		},
-		# -- post_apocalypse --
-		"officer": {
-			"move_speed": 55.0,
-			"sprite_atlas_coords": NPC_TILES["officer"],
-			"role": "GUARD",
-			"stats": {"strength": 12, "agility": 10, "intelligence": 12, "endurance": 12, "charisma": 12}
-		},
-		# -- world_wars --
-		"rifleman_green": {
-			"move_speed": 60.0,
-			"sprite_atlas_coords": NPC_TILES["rifleman_green"],
-			"role": "GUARD",
-			"stats": {"strength": 14, "agility": 12, "intelligence": 8, "endurance": 14, "charisma": 8}
-		},
-		"infantry_green": {
-			"move_speed": 60.0,
-			"sprite_atlas_coords": NPC_TILES["infantry_green"],
-			"role": "GUARD",
-			"stats": {"strength": 14, "agility": 12, "intelligence": 8, "endurance": 14, "charisma": 8}
-		},
-		"officer_green": {
-			"move_speed": 55.0,
-			"sprite_atlas_coords": NPC_TILES["officer_green"],
-			"role": "GUARD",
-			"stats": {"strength": 12, "agility": 10, "intelligence": 12, "endurance": 12, "charisma": 12}
-		},
-		"rifleman_blue": {
-			"move_speed": 60.0,
-			"sprite_atlas_coords": NPC_TILES["rifleman_blue"],
-			"role": "GUARD",
-			"stats": {"strength": 14, "agility": 12, "intelligence": 8, "endurance": 14, "charisma": 8}
-		},
-		"infantry_blue": {
-			"move_speed": 60.0,
-			"sprite_atlas_coords": NPC_TILES["infantry_blue"],
-			"role": "GUARD",
-			"stats": {"strength": 14, "agility": 12, "intelligence": 8, "endurance": 14, "charisma": 8}
-		},
-		"infantry_brown": {
-			"move_speed": 60.0,
-			"sprite_atlas_coords": NPC_TILES["infantry_brown"],
-			"role": "GUARD",
-			"stats": {"strength": 14, "agility": 12, "intelligence": 8, "endurance": 14, "charisma": 8}
-		},
 		# -- desert_culture --
 		"desert_spearman": {
 			"move_speed": 60.0,
@@ -442,44 +398,6 @@ static func _build_profiles() -> Dictionary:
 			"sprite_atlas_coords": NPC_TILES["farmer"],
 			"role": "CIVILIAN",
 			"stats": {"strength": 12, "agility": 12, "intelligence": 10, "endurance": 12, "charisma": 8}
-		},
-		# -- alien --
-		"astronaut": {
-			"move_speed": 50.0,
-			"sprite_atlas_coords": NPC_TILES["astronaut"],
-			"role": "CIVILIAN",
-			"stats": {"strength": 8, "agility": 10, "intelligence": 8, "endurance": 10, "charisma": 8}
-		},
-		"astronaut_striped": {
-			"move_speed": 50.0,
-			"sprite_atlas_coords": NPC_TILES["astronaut_striped"],
-			"role": "CIVILIAN",
-			"stats": {"strength": 8, "agility": 10, "intelligence": 8, "endurance": 10, "charisma": 8}
-		},
-		"astronaut_purple": {
-			"move_speed": 50.0,
-			"sprite_atlas_coords": NPC_TILES["astronaut_purple"],
-			"role": "CIVILIAN",
-			"stats": {"strength": 8, "agility": 10, "intelligence": 8, "endurance": 10, "charisma": 8}
-		},
-		# -- post_apocalypse --
-		"survivor": {
-			"move_speed": 50.0,
-			"sprite_atlas_coords": NPC_TILES["survivor"],
-			"role": "CIVILIAN",
-			"stats": {"strength": 8, "agility": 10, "intelligence": 8, "endurance": 10, "charisma": 8}
-		},
-		"survivor_woman": {
-			"move_speed": 50.0,
-			"sprite_atlas_coords": NPC_TILES["survivor_woman"],
-			"role": "CIVILIAN",
-			"stats": {"strength": 8, "agility": 10, "intelligence": 8, "endurance": 10, "charisma": 8}
-		},
-		"scavenger": {
-			"move_speed": 50.0,
-			"sprite_atlas_coords": NPC_TILES["scavenger"],
-			"role": "CIVILIAN",
-			"stats": {"strength": 8, "agility": 10, "intelligence": 8, "endurance": 10, "charisma": 8}
 		},
 		# -- badlands --
 		"cavewoman": {
@@ -582,7 +500,7 @@ static func _build_profiles() -> Dictionary:
 			"move_speed": 36.0,
 			"move_interval": 0.7,
 			"wander_radius": 4.0,
-			"sprite_atlas_coords": NPC_TILES["officer_blue"],
+			"sprite_atlas_coords": NPC_TILES["king"],
 			"behavior": "stay_in_manor",
 			"role": "NOBLE",
 			"dialogue": "noble_dialogue",
@@ -593,7 +511,7 @@ static func _build_profiles() -> Dictionary:
 			"move_speed": 36.0,
 			"move_interval": 0.7,
 			"wander_radius": 4.0,
-			"sprite_atlas_coords": NPC_TILES["dress_uniform"],
+			"sprite_atlas_coords": NPC_TILES["king"],
 			"behavior": "stay_in_manor",
 			"role": "NOBLE",
 			"dialogue": "noble_dialogue",
@@ -2426,9 +2344,23 @@ func get_display_name() -> String:
 		return npc_variant.capitalize()
 	return str(MainGameState.NpcType.keys()[npc_type]).capitalize()
 
-func apply_auto_set_config(_config: NPCConfig):
-	# TODO: implement to auto-set all export variables from a config- good for applying templates for npc types or named npcs
-	pass
+## Applies a named NPC's config on top of its type profile. Runs after _ready,
+## since the profile would overwrite role; identity, name and faction must be
+## set before add_child instead (see NPCSpawner.spawn_important_npcs).
+func apply_auto_set_config(config: NPCConfig) -> void:
+	if config.role != "":
+		role = config.role
+	if config.dialogue_timeline != "":
+		dialogue_timeline = config.dialogue_timeline
+	relationships.merge(config.relationships, true)
+	quest_flags.merge(config.quest_flags, true)
+	gold += config.gold
+	if inventory:
+		for entry in config.inventory_items:
+			var item: Item = ItemDatabase.get_item(str(entry.get("item_id", "")))
+			if item:
+				inventory.add_item(item, int(entry.get("quantity", 1)))
+	refresh_quest_marker()
 
 # Simple helper to set home/work
 func set_locations(home: Vector2, work: Vector2 = Vector2.ZERO):

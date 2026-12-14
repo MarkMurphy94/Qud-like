@@ -381,6 +381,10 @@ var container_cells: Dictionary = {}
 ## now, so the mask is kept explicitly.
 var building_clear_cells: Dictionary = {}
 
+## Every doorway painted on the current map (building entrances and castle
+## doors), so clear_around_doors() can keep the way in open.
+var door_cells: Dictionary = {}
+
 ## Buildings standing on the current map, as [{type, pos, size}, …]. Filled by
 ## every route that places them, so NPCSpawner need not know which one ran.
 var map_buildings: Array = []
@@ -444,6 +448,7 @@ func clear_all_layers() -> void:
 	decor_interior.clear()
 	container_cells.clear()
 	building_clear_cells.clear()
+	door_cells.clear()
 	map_buildings.clear()
 
 func _ready() -> void:
@@ -826,6 +831,7 @@ func build_castle(seed_value: int) -> void:
 						var wall: Dictionary = wall_map[wall_roles[cell]]
 						structures_exterior.set_cell(cell, wall["source_id"], wall["atlas"])
 				CastleGenerator.DOOR:
+					door_cells[cell] = true
 					if not doors.is_empty():
 						var door: Dictionary = doors[_cell_hash(cell) % doors.size()]
 						structures_exterior.set_cell(cell, door["source_id"], door["atlas"])
@@ -2139,6 +2145,73 @@ func is_walkable(pos: Vector2i) -> bool:
 		return false
 	return true
 
+# ─── Keeping the way clear ────────────────────────────────────────────────────
+
+## Erases blocking scenery (trees, rocks, props) from the 8 cells around
+## `center`. Walls, doors and water stay, so around a doorway this clears the
+## 6 cells either side of the wall. A container that loses its tile loses its
+## record too, so nothing spawns there. With `keep_containers` they are skipped
+## — their slot ordinals key saved loot, so only deterministic passes may move them.
+func clear_blocking_around(center: Vector2i, keep_containers := false) -> int:
+	var cleared := 0
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var cell := center + Vector2i(dx, dy)
+			if cell == center or not is_in_bounds(cell):
+				continue
+			if keep_containers and container_cells.has(cell):
+				continue
+			for layer: TileMapLayer in [foliage, terrain_features, decor_exterior, decor_interior]:
+				if _cell_blocks(layer, cell):
+					layer.erase_cell(cell)
+					cleared += 1
+			if container_cells.has(cell):
+				var holder := layer_named(String(container_cells[cell].get("layer", "")))
+				if holder == null or holder.get_cell_source_id(cell) == -1:
+					container_cells.erase(cell)
+	return cleared
+
+
+## Keep every doorway's surroundings walkable. Deterministic for a given map, so
+## it runs before the Place is built and container slots stay stable.
+func clear_around_doors() -> void:
+	for door: Vector2i in door_cells:
+		clear_blocking_around(door)
+
+
+## Where the player should stand when arriving near `arrival`: the nearest
+## walkable cell with no container beside it, so clear_blocking_around() can
+## open every neighbour without touching saved loot.
+func player_arrival_cell(arrival: Vector2i, max_radius: int = 12) -> Vector2i:
+	for radius in range(0, max_radius + 1):
+		for dy in range(-radius, radius + 1):
+			for dx in range(-radius, radius + 1):
+				if maxi(absi(dx), absi(dy)) != radius:
+					continue
+				var cell := arrival + Vector2i(dx, dy)
+				if is_walkable(cell) and not _container_beside(cell):
+					return cell
+	return nearest_walkable(arrival)
+
+
+func _container_beside(cell: Vector2i) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if container_cells.has(cell + Vector2i(dx, dy)):
+				return true
+	return false
+
+
+## A tile that stops movement: its band says so, or it carries collision.
+func _cell_blocks(layer: TileMapLayer, cell: Vector2i) -> bool:
+	if layer == null or layer.get_cell_source_id(cell) == -1:
+		return false
+	if not _band_walkable(layer, cell):
+		return true
+	var data := layer.get_cell_tile_data(cell)
+	return data != null and layer.tile_set.get_physics_layers_count() > 0 \
+		and data.get_collision_polygons_count(0) > 0
+
 ## Point-queries the 2D physics space at the tile centre so navigation and
 ## walkability respect the same tileset collision polygons the movement
 ## raycasts hit (building walls, blocking props). Only static geometry counts:
@@ -2428,6 +2501,7 @@ func _stamp_building_tiles(pos: Vector2i, size: Vector2i, rng: RandomNumberGener
 				structures_interior.set_cell(cell, floor_entry["source_id"], floor_entry["atlas"])
 
 	var door_cell := _pick_door_cell(rect, rng)
+	door_cells[door_cell] = true
 	var doors := RoguelikeCatalog.default_door_entries(_catalog_pool("structure", "door"))
 	if doors.is_empty():
 		# No door art: leave a gap, which still reads and walks as a way in.
