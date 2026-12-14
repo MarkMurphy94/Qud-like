@@ -214,6 +214,9 @@ func _process(_delta: float) -> void:
 		return
 	if Input.is_action_just_pressed("ui_inventory"):
 		_toggle_inventory_screen()
+	if Input.is_action_just_pressed("ui_quest_log") and quest_log and not _is_ui_open() \
+			and Dialogic.current_timeline == null:
+		quest_log.open_log()
 	if Input.is_action_just_pressed("ui_interact"):
 		_try_interact()
 	if Input.is_action_just_pressed("ui_descend"):
@@ -811,6 +814,7 @@ func _is_ui_open() -> bool:
 	return (inventory_screen != null and inventory_screen.visible) \
 		or (spell_book_screen != null and spell_book_screen.visible) \
 		or (trade_screen != null and trade_screen.visible) \
+		or (quest_log != null and quest_log.visible) \
 		or (_context_menu != null and _context_menu.visible) \
 		or (_attack_confirm != null and _attack_confirm.visible)
 
@@ -1285,7 +1289,8 @@ func _start_dialogic_conversation(npc: NPC) -> void:
 	# Dialogic.VAR.npc_faction = npc.faction
 	# Dialogic.VAR.can_trade = npc.can_trade
 	
-	# Start the timeline
+	# Before the timeline, so its conditions see the conversation already counted.
+	QuestManager.on_talked_to(npc)
 	Dialogic.start(timeline_name)
 
 	# Connect to timeline end signal
@@ -1299,6 +1304,8 @@ func _get_timeline_for_npc(npc: NPC) -> String:
 	"""Determine which Dialogic timeline to use for this NPC"""
 	# Priority: specific NPC name > NPC variant > NPC type > faction > role > default
 	
+	if npc.dialogue_timeline != "":
+		return npc.dialogue_timeline
 	# Check if NPC has a custom timeline specified
 	if npc.dialogue_tree.has("timeline"):
 		return npc.dialogue_tree["timeline"]
@@ -1348,6 +1355,7 @@ func _on_dialogic_timeline_ended() -> void:
 	Dialogic.timeline_ended.disconnect(_on_dialogic_timeline_ended)
 	if Dialogic.signal_event.is_connected(_on_dialogic_signal):
 		Dialogic.signal_event.disconnect(_on_dialogic_signal)
+	QuestManager.current_npc = null
 	_end_npc_interaction()
 
 func _on_dialogic_signal(arg: String) -> void:
@@ -1408,6 +1416,8 @@ func _initialize_inventory() -> void:
 		inventory.inventory_full.connect(_on_inventory_full)
 		inventory.item_added.connect(_on_item_added)
 		inventory.item_removed.connect(_on_item_removed)
+		inventory.item_added.connect(QuestManager.recount_items)
+		inventory.item_removed.connect(QuestManager.recount_items)
 
 func add_item_to_inventory(item: Item, quantity: int = 1) -> bool:
 	"""Add an item to the player's inventory. Returns true if successful."""
@@ -1552,6 +1562,7 @@ func unequip_slot(slot: String) -> Item:
 var inventory_screen = null
 var spell_book_screen = null
 var trade_screen = null
+var quest_log = null
 
 func _setup_inventory_screen():
 	"""Load and setup the inventory screen"""
@@ -1581,6 +1592,14 @@ func _setup_inventory_screen():
 		trade_screen.trade_closed.connect(_on_trade_screen_closed)
 	else:
 		push_error("Failed to load trade_screen.tscn")
+
+	var quest_log_scene = load("res://scenes/quest_log.tscn")
+	if quest_log_scene:
+		quest_log = quest_log_scene.instantiate()
+		add_child(quest_log)
+	var quest_tracker_scene = load("res://scenes/quest_tracker.tscn")
+	if quest_tracker_scene:
+		add_child(quest_tracker_scene.instantiate())
 
 func _toggle_inventory_screen():
 	"""Open or close the inventory screen"""

@@ -220,6 +220,8 @@ func create_or_load_save():
 	TurnManager.world_time = 0
 	WorldClock.sync()
 	EncounterState.reset()  # …and every population at its starting size
+	QuestManager.reset()  # …and no quests taken
+	Dialogic.VAR.reset()
 	generate_world_metadata()
 	generate_overworld_tile_seeds()
 
@@ -593,6 +595,7 @@ func _load_local_map(tile: Vector2i, parcel: Vector2i, arrival: Vector2i) -> voi
 	local_scene.generate_local_map(meta)
 	current_place = local_scene.build_place()
 	print("[MainGame] Place:\n%s" % current_place.describe())
+	QuestManager.on_place_entered(current_place)
 
 	local_scene.visible = true
 	player.in_local_area = true
@@ -771,6 +774,8 @@ func _capture_world_state(res: SaveGameResource) -> void:
 	if player.in_local_area and npc_spawner:
 		npc_spawner.store_snapshot()
 	res.spawn_state = EncounterState.to_dict()
+	res.quest_state = QuestManager.to_dict()
+	res.dialogic_vars = Dialogic.current_state_info.get("variables", {}).duplicate(true)
 
 	# ── Local-area bookmark (so we can re-enter on load) ───────
 	res.local_area_settlement_path = ""
@@ -804,6 +809,14 @@ func load_game_from_slot(slot: int) -> bool:
 	print("[SaveSystem] Loaded slot %d  (%s)" % [slot, _save.slot_name])
 	return true
 
+## Variables declared in Dialogic since the save was made get their defaults.
+func _restore_dialogic_vars(saved: Dictionary) -> void:
+	if saved.is_empty():
+		Dialogic.VAR.reset()
+		return
+	var defaults: Dictionary = ProjectSettings.get_setting("dialogic/variables", {}).duplicate(true)
+	Dialogic.current_state_info["variables"] = Dialogic.VAR.merge_folder(saved.duplicate(true), defaults)
+
 ## Replace the live world with the one recorded in `res`. Used by slot loads
 ## and by respawning; nothing here touches slot metadata or play time.
 func _apply_world_state(res: SaveGameResource) -> void:
@@ -833,6 +846,8 @@ func _apply_world_state(res: SaveGameResource) -> void:
 	TurnManager.world_time = res.world_time
 	WorldClock.sync()
 	EncounterState.from_dict(res.spawn_state)
+	QuestManager.from_dict(res.quest_state)
+	_restore_dialogic_vars(res.dialogic_vars)
 	# ── Overworld tile seeds ─────────────────────────────────
 	overworld_tile_seeds.clear()
 	for key_str in res.overworld_tile_seeds:

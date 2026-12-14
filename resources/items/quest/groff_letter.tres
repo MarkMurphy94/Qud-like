@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="Item" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/items/item.gd" id="1_letter"]
+
+[resource]
+script = ExtResource("1_letter")
+id = "groff_letter"
+display_name = "Groff's Letter"
+description = "A sealed letter addressed to Rogsby the blacksmith, in Dale. The seal is smudged with ink from too many hurried hands."
+item_type = 4
+rarity = 0
+stackable = false
+max_stack = 1
+weight = 0.05
+base_value = 0
+is_quest_item = true
+can_drop = false
+can_sell = false
+modifiers = {}
+tags = Array[String](["kind.quest"])

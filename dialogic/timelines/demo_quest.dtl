@@ -1,7 +1,18 @@
+if QuestManager.is_completed("deliver_to_rogsby"):
+	Groff_Giver_of_Tasks: My saviour! Rogsby has already sent word back. Bless you again!
+	[end_timeline]
+elif QuestManager.ready_to_turn_in("deliver_to_rogsby"):
+	Groff_Giver_of_Tasks: You delivered it? Bless you, sir! Here, as I promised.
+	[quest action="complete" id="deliver_to_rogsby"]
+	[end_timeline]
+elif QuestManager.is_active("deliver_to_rogsby"):
+	Groff_Giver_of_Tasks: Have you taken my letter to Rogsby yet? He is in Dale!
+	[end_timeline]
 Groff_Giver_of_Tasks: Blessed be! Sir! I need your help!
 - What do you need?
 	Groff_Giver_of_Tasks: I simply have too many things to do! If you can find it in your heart, could you deliver this to Rogsby the blacksmith in Dale?
 	- Fine.
+		[quest id="deliver_to_rogsby"]
 		Groff_Giver_of_Tasks: Bless you! Bless you sir! See me when you return, and I will reward you handsomely!
 	- Friend, that is much too far.
 		Groff_Giver_of_Tasks: Woe is me! I simply have too much to do!

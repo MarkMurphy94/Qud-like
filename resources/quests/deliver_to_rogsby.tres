@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="QuestData" load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://resources/quests/quest_data.gd" id="1_quest"]
+[ext_resource type="Script" path="res://resources/quests/quest_objective.gd" id="2_objective"]
+[ext_resource type="Script" path="res://resources/quests/quest_reward.gd" id="3_reward"]
+
+[sub_resource type="Resource" id="Resource_deliver"]
+script = ExtResource("2_objective")
+id = "deliver"
+description = "Deliver Groff's letter to Rogsby the blacksmith"
+type = 2
+target_id = "rogsby"
+hand_over_item = "groff_letter"
+
+[sub_resource type="Resource" id="Resource_reward_gold"]
+script = ExtResource("3_reward")
+type = 1
+quantity = 25
+
+[sub_resource type="Resource" id="Resource_reward_potion"]
+script = ExtResource("3_reward")
+reward_id = "health_potion"
+quantity = 2
+
+[sub_resource type="Resource" id="Resource_reward_flag"]
+script = ExtResource("3_reward")
+type = 2
+reward_id = "quests_done.groff"
+display_name = "Groff's gratitude"
+
+[resource]
+script = ExtResource("1_quest")
+id = "deliver_to_rogsby"
+title = "A Letter for Rogsby"
+description = "Groff has too many things to do. He asked you to carry a letter to Rogsby the blacksmith in Dale, and promised a handsome reward on your return."
+giver_id = "groff"
+objectives = Array[ExtResource("2_objective")]([SubResource("Resource_deliver")])
+rewards = Array[ExtResource("3_reward")]([SubResource("Resource_reward_gold"), SubResource("Resource_reward_potion"), SubResource("Resource_reward_flag")])
+start_items = Array[String](["groff_letter"])

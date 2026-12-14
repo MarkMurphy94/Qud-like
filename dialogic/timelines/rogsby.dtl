@@ -1,0 +1,4 @@
+if QuestManager.is_active("deliver_to_rogsby") and QuestManager.objective_done("deliver_to_rogsby", "deliver"):
+	Rogsby: A letter from Groff? About time. Tell that old worrier I have it.
+	[end_timeline]
+Rogsby: Need something forged? Come back when you have coin.

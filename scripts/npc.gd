@@ -91,6 +91,9 @@ var energy: int = 0
 ## Left empty, a name is drawn from the Markov TextGenerator in _ready(),
 ## seeded off npc_id — see generate_name(). Fill it in to name someone by hand.
 @export var npc_name: String = ""
+## Dialogic timeline to open when the player talks to this NPC, e.g.
+## "demo_quest". Left empty, Player picks one from name, type, faction or role.
+@export var dialogue_timeline: String = ""
 ## TextGenerator profile ids of the people this NPC belongs to, keyed by what is
 ## being named ("place", "npc") — set by NPCSpawner from the tile metadata. Empty
 ## means the generic name lists, which is also what an unclaimed tile resolves to.
@@ -2259,6 +2262,7 @@ const STATUS_ICON_HOLD_SECONDS := 3.0
 const STATUS_ICON_FADE_SECONDS := 0.4
 var _status_icon: Sprite2D = null
 var _status_icon_tween: Tween = null
+var _quest_marker: Sprite2D = null
 
 func _ready():
 	add_to_group("NPCs")  # Ensure group membership regardless of how the NPC was created
@@ -2281,7 +2285,11 @@ func _ready():
 	
 	# Initialize inventory
 	_initialize_inventory()
-	
+
+	npc_died.connect(QuestManager.on_npc_killed)
+	QuestManager.quests_changed.connect(refresh_quest_marker)
+	refresh_quest_marker()
+
 	set_process(true)
 	set_physics_process(false)
 
@@ -2950,6 +2958,34 @@ func hide_status_icon() -> void:
 	if _status_icon:
 		_status_icon.hide()
 
+## A standing icon, unlike the fading status icon: "?" over someone with a quest
+## to offer, "!" over someone an active quest wants the player to talk to.
+func refresh_quest_marker() -> void:
+	if npc_sprite == null:
+		return
+	var marker := ""
+	if state != NPCState.DEAD:
+		var standing: Dictionary = QuestManager.quests_for_npc(self)
+		if not standing["turn_in"].is_empty() or not standing["target"].is_empty():
+			marker = "available_known_quest"
+		elif not standing["available"].is_empty():
+			marker = "available_unknown_quest"
+	if marker == "":
+		if _quest_marker:
+			_quest_marker.hide()
+		return
+	if _quest_marker == null:
+		_quest_marker = Sprite2D.new()
+		_quest_marker.name = "QuestMarker"
+		_quest_marker.texture = npc_sprite.texture
+		_quest_marker.region_enabled = true
+		_quest_marker.position = Vector2(0, -Layout.TILE_SIZE)
+		_quest_marker.z_index = 9
+		npc_sprite.add_child(_quest_marker)
+	var coords: Vector2i = STATUS_ICONS[marker]
+	_quest_marker.region_rect = Rect2(Vector2(coords * Layout.TILE_SIZE), Vector2(Layout.TILE_SIZE, Layout.TILE_SIZE))
+	_quest_marker.show()
+
 func _show_state_status_icon(new_state: int) -> void:
 	match new_state:
 		NPCState.COMBAT:
@@ -2958,6 +2994,7 @@ func _show_state_status_icon(new_state: int) -> void:
 			show_status_icon("civilian_alerted_to_threat")
 		NPCState.DEAD:
 			hide_status_icon()
+			refresh_quest_marker()
 
 ## Cast `spell` at `target`, spending mana and starting its cooldown.
 ## Returns true if the spell went off (and therefore consumed the turn).

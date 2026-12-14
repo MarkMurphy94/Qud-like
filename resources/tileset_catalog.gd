@@ -932,9 +932,9 @@ const NPC_TILES := {
 	"energy_being":       Vector2i(24, 32),
 	"alien_brute":        Vector2i(25, 32),
 	# people — row 33
-	"astronaut":          Vector2i(23, 33),
-	"astronaut_striped":  Vector2i(24, 33),
-	"astronaut_purple":   Vector2i(25, 33),
+	# "astronaut":          Vector2i(23, 33),
+	# "astronaut_striped":  Vector2i(24, 33),
+	# "astronaut_purple":   Vector2i(25, 33),
 
 	# ---- post_apocalypse (cols 29..32) ----
 	# animals — row 27
@@ -964,10 +964,10 @@ const NPC_TILES := {
 	"mutant_stalker":     Vector2i(30, 32),
 	"wasteland_ranger":   Vector2i(31, 32),
 	# people — row 33
-	"survivor":           Vector2i(29, 33),
-	"survivor_woman":     Vector2i(30, 33),
-	"scavenger":          Vector2i(31, 33),
-	"officer":            Vector2i(32, 33),
+	# "survivor":           Vector2i(29, 33),
+	# "survivor_woman":     Vector2i(30, 33),
+	# "scavenger":          Vector2i(31, 33),
+	# "officer":            Vector2i(32, 33),
 
 	# ---- badlands (cols 41..45) ----
 	# animals — row 27
@@ -1016,14 +1016,14 @@ const NPC_TILES := {
 	"cow":                Vector2i(53, 29),
 	"bull":               Vector2i(54, 29),
 	# people — row 33
-	"rifleman_green":     Vector2i(53, 33),
-	"infantry_green":     Vector2i(54, 33),
-	"officer_green":      Vector2i(55, 33),
-	"rifleman_blue":      Vector2i(56, 33),
-	"infantry_blue":      Vector2i(57, 33),
-	"officer_blue":       Vector2i(58, 33),
-	"dress_uniform":      Vector2i(59, 33),
-	"infantry_brown":     Vector2i(60, 33),
+	# "rifleman_green":     Vector2i(53, 33),
+	# "infantry_green":     Vector2i(54, 33),
+	# "officer_green":      Vector2i(55, 33),
+	# "rifleman_blue":      Vector2i(56, 33),
+	# "infantry_blue":      Vector2i(57, 33),
+	# "officer_blue":       Vector2i(58, 33),
+	# "dress_uniform":      Vector2i(59, 33),
+	# "infantry_brown":     Vector2i(60, 33),
 	"nurse":              Vector2i(61, 33),  # npc.gd: PEASANT/baker
 	"farmer":             Vector2i(62, 33),  # npc.gd: PEASANT/farmer, PEASANT/forester
 	"farmer_woman":       Vector2i(63, 33),

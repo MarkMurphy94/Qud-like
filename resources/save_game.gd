@@ -96,6 +96,11 @@ const SAVE_VERSION := 3
 ## Region pools, per-tile cooldowns and survivor snapshots.
 @export var spawn_state: Dictionary = {}
 
+# ─── Quests (QuestManager.to_dict snapshot) and Dialogic variables ──────
+@export var quest_state: Dictionary = {}
+## Dialogic.current_state_info["variables"]; empty in older saves.
+@export var dialogic_vars: Dictionary = {}
+
 # ─── Respawn point ─────────────────────────────────────────────────────
 ## The whole world as it stood when the player last entered a friendly or
 ## neutral settlement. Death restores it, so everything since is undone.

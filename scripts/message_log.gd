@@ -21,6 +21,7 @@ const C_LOG_MOVE   := Color(0.55, 0.65, 0.85)
 const C_LOG_ATTACK := Color(0.95, 0.55, 0.45)
 const C_LOG_SPELL  := Color(0.70, 0.55, 0.95)
 const C_LOG_DEATH  := Color(0.95, 0.30, 0.30)
+const C_LOG_QUEST  := Color(0.95, 0.80, 0.40)
 
 
 func _ready() -> void:
@@ -54,4 +55,5 @@ func _colour_for(category: String) -> Color:
 		"attack": return C_LOG_ATTACK
 		"spell":  return C_LOG_SPELL
 		"death":  return C_LOG_DEATH
+		"quest":  return C_LOG_QUEST
 		_:        return C_LOG_INFO
