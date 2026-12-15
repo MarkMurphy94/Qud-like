@@ -37,6 +37,7 @@ func _ready() -> void:
 	_check_rewards()
 	_check_time_limit()
 	_check_round_trip()
+	_check_importer()
 
 	QuestManager.inventory_override = null
 	QuestManager.quests = _saved_quests
@@ -53,6 +54,9 @@ func _check_shipped_quests() -> void:
 	for quest: QuestData in loaded.values():
 		for item_id in quest.start_items:
 			_expect(ItemDatabase.has_item(item_id), "%s start item %s exists" % [quest.id, item_id])
+		for objective in quest.objectives:
+			if objective.hand_over_item != "":
+				_expect(ItemDatabase.has_item(objective.hand_over_item), "%s hand_over item %s exists" % [quest.id, objective.hand_over_item])
 		for reward in quest.rewards:
 			if reward.type == QuestReward.Type.ITEM:
 				_expect(ItemDatabase.has_item(reward.reward_id), "%s reward %s exists" % [quest.id, reward.reward_id])
@@ -255,6 +259,28 @@ func _check_round_trip() -> void:
 	_expect(QuestManager.tracked_quest_id == "saved", "round trip restores the tracked quest")
 	QuestManager.from_dict({"version": 999})
 	_expect(QuestManager.quests_in_state(QuestData.State.ACTIVE).is_empty(), "unknown version resets")
+
+
+func _check_importer() -> void:
+	var draft := FileAccess.get_file_as_string(QuestImporter.DRAFT_DIR.path_join("deliver_to_rogsby.md"))
+	_expect(not draft.is_empty(), "example draft exists")
+	var result := QuestImporter.parse(draft)
+	var quest: QuestData = result["quest"]
+	_expect((result["errors"] as Array).is_empty(), "example draft parses cleanly (%s)" % [result["errors"]])
+	_expect(quest.id == "deliver_to_rogsby" and quest.title == "A Letter for Rogsby", "header and title read")
+	_expect(quest.giver_id == "groff" and quest.start_items.size() == 1 and quest.start_items[0] == "groff_letter", "giver and start_items read")
+	_expect(not quest.repeatable and not quest.auto_complete, "yes/no fields read")
+	_expect(quest.objectives.size() == 1 and quest.objectives[0].type == QuestObjective.Type.TALK_TO, "objective row read")
+	_expect(quest.objectives[0].hand_over_item == "groff_letter", "hand_over column read")
+	_expect(quest.rewards.size() == 3 and quest.rewards[1].reward_id == "health_potion" and quest.rewards[1].quantity == 2, "reward rows read")
+	_expect(quest.description.begins_with("Groff has too many"), "description read")
+	_expect(QuestLibrary.validate(quest, {}).is_empty(), "imported quest validates")
+
+	var notion := "# **Odd**\nID: odd\nTurn In: elder\n\n## Objectives\n| ID | Type | Count |\n|:---|:---:|---|\n| a | Talk To | 2 |\n| b | dance | 1 |\n| c | kill | x |\n"
+	var odd := QuestImporter.parse(notion)
+	_expect(odd["quest"].turn_in_id == "elder" and odd["quest"].title == "Odd", "keys are case- and space-insensitive")
+	_expect(odd["quest"].objectives.size() == 2 and odd["quest"].objectives[0].required_count == 2, "Notion-style table read")
+	_expect((odd["errors"] as Array).size() == 2, "unknown type and bad count reported (%s)" % [odd["errors"]])
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
