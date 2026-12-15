@@ -55,6 +55,9 @@ func populate_local_map(area_place: Place, saved_state: Dictionary = {}) -> void
 	if _map == null or place == null:
 		return
 
+	# The Dev Room refills on every entry, whatever was taken last time.
+	if place.place_id == DevRoom.PLACE_ID:
+		saved_state = {}
 	for slot in place.slots_of_kind("container"):
 		var container: ItemContainer = container_scene.instantiate()
 		container.configure(_map, slot, place.place_id)
@@ -79,6 +82,8 @@ func populate_local_map(area_place: Place, saved_state: Dictionary = {}) -> void
 ## already kept in MainGameState.spawn_records.
 func get_dirty_state() -> Dictionary:
 	var state: Dictionary = {}
+	if place != null and place.place_id == DevRoom.PLACE_ID:
+		return state
 	for container in spawned_containers:
 		if is_instance_valid(container) and container.has_been_looted():
 			state[container.container_id] = container.to_dict()
@@ -106,6 +111,9 @@ func _roll_lock(container: ItemContainer, slot: PlaceSlot) -> void:
 ## container.generic for a prop whose table has not been authored.
 func _fill(container: ItemContainer, slot: PlaceSlot) -> void:
 	var loot_table: String = container.loot_table if not container.loot_table.is_empty() else container.role
+	if loot_table.begins_with(DevRoom.LOOT_PREFIX):
+		DevRoom.fill(container, loot_table)
+		return
 	var table_id := "container.%s" % loot_table
 	if not ItemDatabase.has_spawn_table(table_id):
 		table_id = FALLBACK_TABLE

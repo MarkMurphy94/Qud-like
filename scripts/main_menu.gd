@@ -9,12 +9,18 @@ func _ready() -> void:
 	# Disable Load Game button if there are no saves
 	var load_btn = $ButtonManager/VBoxContainer/load_game
 	load_btn.disabled = not SaveGameResource.any_save_exists()
+	$ButtonManager/VBoxContainer/dev_room.visible = OS.is_debug_build()
 
 # ═══════════════════════════════════════════════════════════════════════
 #  NEW GAME — starts a blank game (no save loaded)
 # ═══════════════════════════════════════════════════════════════════════
 
 func _on_new_game_pressed() -> void:
+	get_tree().change_scene_to_file("res://scenes/game.tscn")
+
+## A new game that starts in the Dev Room (see DevRoom).
+func _on_dev_room_pressed() -> void:
+	MainGameState.set_meta("pending_dev_room", true)
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
 
 # ═══════════════════════════════════════════════════════════════════════

@@ -399,6 +399,8 @@ var authored_config: MapConfig = null
 ## authored tile swaps map_template for a copy of its config; this puts the
 ## scene's template back for the next procedural tile.
 var _procedural_template: MapConfig = null
+## True while the map on show is the Dev Room (generate_dev_room).
+var dev_room := false
 
 ## Biome the current map draws its art from, as the lowercase name the band
 ## table in tileset_catalog.gd uses ("temperate", "swamp", "arctic", …).
@@ -612,6 +614,7 @@ func setup_and_generate(
 		world_position: Vector2i = Vector2i.ZERO,
 		seed_value: int = 0
 	) -> void:
+	dev_room = false
 	if map_template == null:
 		push_error("MapGenerator: map_template is required")
 		return
@@ -998,6 +1001,69 @@ func _authored_template(config: MapConfig) -> MapConfig:
 	print("[MapGenerator] Tile %s is authored: %s" % [config.overworld_tile, config.resource_path])
 	return template
 
+## Spacing between Dev Room chests, so a walkable cell lies between each pair
+## and between rows.
+const DEV_ROOM_GAP := 2
+
+## Paint the Dev Room: open ground with a stone yard holding one row of chests
+## per DevRoom category. Returns the cell to arrive on, at the yard's south edge.
+func generate_dev_room() -> Vector2i:
+	clear_all_layers()
+	authored_config = null
+	current_metadata = {}
+	current_map_seed = 0
+	dev_room = true
+
+	var rows: Array = []  # [category, chest count]
+	var widest := 1
+	for category in DevRoom.CATEGORIES.size():
+		var count := DevRoom.chests_for(category)
+		if count > 0:
+			rows.append([category, count])
+			widest = maxi(widest, count)
+	var size := Vector2i(maxi(widest * DEV_ROOM_GAP + 3, 9), rows.size() * DEV_ROOM_GAP + 4)
+	var yard := Rect2i(Vector2i((WIDTH - size.x) / 2, (HEIGHT - size.y) / 2), size)
+
+	_ensure_all_cells()
+	_paint_surface(ground, _all_cells, BASE_FILL_SURFACE)
+	var yard_cells: Array = []
+	for y in range(yard.position.y, yard.end.y):
+		for x in range(yard.position.x, yard.end.x):
+			yard_cells.append(Vector2i(x, y))
+	_paint_surface(road, yard_cells, ROAD_SURFACE)
+
+	var arrival := Vector2i(WIDTH / 2, yard.end.y - 1)
+	var chest := _dev_chest_entry()
+	if chest.is_empty():
+		push_warning("MapGenerator: no container prop in the tile catalog — the Dev Room has no chests")
+		return arrival
+	for r in rows.size():
+		var category: int = rows[r][0]
+		for c in int(rows[r][1]):
+			var cell := yard.position + Vector2i(2 + c * DEV_ROOM_GAP, 2 + r * DEV_ROOM_GAP)
+			decor_exterior.set_cell(cell, chest["source_id"], chest["atlas"])
+			_note_container(cell, chest, "decor_exterior")
+			var record: Dictionary = container_cells[cell]
+			record["loot_table"] = DevRoom.loot_table(category, c)
+			record["locked_chance"] = 0.0
+			var label := DevRoom.category_label(category)
+			record["display_name"] = label if c == 0 else "%s %d" % [label, c + 1]
+	return arrival
+
+## A catalog prop that is a chest, else any container prop. Walks the whole
+## catalog so the biome and theme filters can't leave the Dev Room without one.
+func _dev_chest_entry() -> Dictionary:
+	var fallback: Dictionary = {}
+	for category in tile_catalog:
+		for tile_type in tile_catalog[category]:
+			for entry: Dictionary in tile_catalog[category][tile_type]:
+				var role := String(entry.get("container", ""))
+				if role == "chest":
+					return entry
+				if fallback.is_empty() and not role.is_empty():
+					fallback = entry
+	return fallback
+
 ## Describe the map just generated as a Place. Must run after generation, since
 ## the slots are read from map_buildings and container_cells.
 func build_place() -> Place:
@@ -1007,6 +1073,8 @@ func build_place() -> Place:
 ## tile (or an authored scene generated on its own, with no tile metadata) is
 ## bespoke; everything else is procedural.
 func place_provider() -> PlaceProvider:
+	if dev_room:
+		return DevRoomPlaceProvider.new()
 	if authored_config:
 		return BespokePlaceProvider.new(authored_config)
 	if not current_metadata.has("coords") and map_template and map_template.overworld_tile != Vector2i.ZERO:

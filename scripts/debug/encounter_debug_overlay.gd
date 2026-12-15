@@ -5,7 +5,7 @@ extends CanvasLayer
 ## The command line takes debug commands (type "help"). The player reads its
 ## keys by polling, so the tree is paused while the command line has focus.
 
-const HELP := "spawn_mod <template> [target]  — target defaults to here\nspawn_mod_clear  — remove debug modifiers\npool <pool_id> <count>  — set a pool here\nmods  — list templates"
+const HELP := "spawn_mod <template> [target]  — target defaults to here\nspawn_mod_clear  — remove debug modifiers\npool <pool_id> <count>  — set a pool here\nmods  — list templates\ndevroom  — enter or leave the Dev Room"
 
 @onready var text_label: Label = $Panel/Margin/Rows/Text
 @onready var result_label: Label = $Panel/Margin/Rows/Result
@@ -82,6 +82,12 @@ func run_command(text: String) -> String:
 	match parts[0]:
 		"help":
 			return HELP
+		"devroom":
+			var game := get_tree().current_scene
+			if game == null or not game.has_method("toggle_dev_room"):
+				return "no game loaded"
+			game.toggle_dev_room.call_deferred()
+			return "leaving the Dev Room" if game.in_dev_room else "entering the Dev Room"
 		"mods":
 			return "templates: %s" % ", ".join(EncounterDatabase.modifier_templates.keys())
 		"spawn_mod":

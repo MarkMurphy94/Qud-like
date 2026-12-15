@@ -33,6 +33,10 @@ var area_container_state: Dictionary = {}
 var current_place: Place = null
 ## Which of the overworld tile's LocalParcel.GRID² local maps the player is in.
 var current_parcel: Vector2i = LocalParcel.CENTER
+## True while the player is in the Dev Room (see DevRoom).
+var in_dev_room := false
+## Where the player stood before the Dev Room: {in_local, tile, parcel, cell, overworld_pos}.
+var _dev_return: Dictionary = {}
 var _play_timer: float = 0.0        ## Accumulated play-time for the current session
 var _current_slot: int = -1          ## Slot we last loaded / saved into (-1 = none)
 ## Province the player was last known to be standing in, so entering a new one
@@ -68,6 +72,9 @@ func _ready() -> void:
 	else:
 		# Deferred behind the player's own grid snap, so the start position is final.
 		_checkpoint_here.call_deferred()
+		if MainGameState.has_meta("pending_dev_room"):
+			MainGameState.remove_meta("pending_dev_room")
+			enter_dev_room.call_deferred()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -553,6 +560,9 @@ var _travelling := false
 ## which may belong to the next overworld tile. The player keeps their row or
 ## column and arrives on the facing edge.
 func travel_to_adjacent_map(dir: Vector2i) -> void:
+	if in_dev_room:
+		exit_dev_room()
+		return
 	if local_scene == null or not player.in_local_area or _travelling:
 		return
 	var dest := LocalParcel.step(player.overworld_tile, current_parcel, dir)
@@ -629,6 +639,9 @@ func _load_local_map(tile: Vector2i, parcel: Vector2i, arrival: Vector2i) -> voi
 
 ## Return to the overworld tile the player descended from.
 func exit_local_map() -> void:
+	if in_dev_room:
+		await exit_dev_room()
+		return
 	if world_map == null or not player.in_local_area:
 		return
 	_last_local_exit = {
@@ -675,6 +688,76 @@ func _unload_local_map() -> void:
 		local_scene.clear_all_layers()
 		local_scene.visible = false
 
+func toggle_dev_room() -> void:
+	if in_dev_room:
+		await exit_dev_room()
+	else:
+		await enter_dev_room()
+
+## Swap whatever map the player is on for the Dev Room, remembering where to
+## put them back.
+func enter_dev_room() -> void:
+	if local_scene == null or in_dev_room or _travelling:
+		return
+	_travelling = true
+	player.cancel_navigation()
+	var was_local: bool = player.in_local_area
+	_dev_return = {
+		"in_local": was_local,
+		"tile": _player_overworld_tile(),
+		"parcel": current_parcel,
+		"cell": player.get_current_tile(),
+		"overworld_pos": player.overworld_tile_pos if was_local else player.global_position,
+	}
+	if was_local:
+		_unload_local_map()
+	else:
+		player.overworld_tile = _dev_return["tile"]
+		player.overworld_tile_pos = _dev_return["overworld_pos"]
+	in_dev_room = true
+	if world_map:
+		world_map.visible = false
+
+	var arrival: Vector2i = local_scene.generate_dev_room()
+	current_place = local_scene.build_place()
+	local_scene.visible = true
+	player.in_local_area = true
+	player.world_map = local_scene
+
+	# Same wait as _load_local_map: the painted collision lands next physics step.
+	await get_tree().physics_frame
+	var spawn: Vector2i = local_scene.player_arrival_cell(arrival)
+	player.global_position = local_scene.tile_to_world(spawn)
+	player.snap_to_grid()
+	player.update_camera_limits()
+	player.rebuild_nav_grid()
+	if container_spawner:
+		container_spawner.populate_local_map(current_place)
+	_travelling = false
+	TurnManager.log_message("You enter the Dev Room. Walk off any edge to leave.", "info")
+
+## Leave the Dev Room for wherever the player entered it from.
+func exit_dev_room() -> void:
+	if not in_dev_room or _travelling:
+		return
+	_travelling = true
+	player.cancel_navigation()
+	var back := _dev_return
+	_dev_return = {}
+	in_dev_room = false
+	if back.get("in_local", false):
+		_unload_local_map()
+		await _load_local_map(back["tile"], back["parcel"], back["cell"])
+	else:
+		_teardown_local_area()
+		player.global_position = back.get("overworld_pos", player.overworld_tile_pos)
+		await get_tree().physics_frame
+		player.snap_to_grid()
+		player.update_camera_limits()
+		player.rebuild_nav_grid()
+	_travelling = false
+	TurnManager.log_message("You leave the Dev Room.", "info")
+
 ## First-visit hook for procedural wilderness tiles. Rolls the tile's
 ## permanent seed on the first descent (replacing the derived placeholder from
 ## generate_world_metadata) and stamps discovery state. Rolled seeds are saved
@@ -698,6 +781,9 @@ func prepare_tile_visit(tile: Vector2i) -> TileMetadata:
 
 ## Gather *all* game state into a SaveGameResource and write it to the given slot.
 func save_game_to_slot(slot: int, slot_name: String = "") -> void:
+	if in_dev_room:
+		TurnManager.log_message("You can't save in the Dev Room.", "info")
+		return
 	_save.slot_index = slot
 	if slot_name != "":
 		_save.slot_name = slot_name
@@ -828,6 +914,8 @@ func _apply_world_state(res: SaveGameResource) -> void:
 	# The current local map goes first, while its own records are still the
 	# live ones — tearing it down later would fold its state into the restored
 	# records, and spawning on top of it would leave its NPCs standing.
+	in_dev_room = false
+	_dev_return = {}
 	if player.in_local_area:
 		_teardown_local_area()
 	_last_local_exit = res.last_local_exit.duplicate()

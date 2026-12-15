@@ -38,6 +38,8 @@ const ROLE_LABELS: Dictionary = {
 ## Stable key for save/load: "<place_id>/<slot_id>", set by configure(). A
 ## container placed by hand in the editor needs one authored here.
 @export var container_id: String = ""
+## Overrides the role's label ("Weapons" rather than "Chest").
+@export var display_name: String = ""
 
 # ── Contents ──────────────────────────────────────────────────────────────────
 @export var max_slots: int = 12
@@ -113,6 +115,7 @@ func configure(source_map: Node, slot: PlaceSlot, place_id: String) -> void:
 	source_id = int(record.get("source_id", -1))
 	closed_atlas = record.get("atlas", Vector2i(-1, -1))
 	open_atlas = record.get("open_atlas", closed_atlas)
+	display_name = String(record.get("display_name", ""))
 	container_id = "%s/%s" % [place_id, slot.slot_id]
 
 # ── Lookup ────────────────────────────────────────────────────────────────────
@@ -131,6 +134,8 @@ static func at(tree: SceneTree, cell: Vector2i) -> ItemContainer:
 ## Display name for the loot screen and the message log.
 var container_label: String:
 	get:
+		if not display_name.is_empty():
+			return display_name
 		return ROLE_LABELS.get(role, role.capitalize())
 
 ## Open the container. Returns true if the attempt cost a turn — a locked lid

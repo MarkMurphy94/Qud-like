@@ -25,10 +25,15 @@ text = "New game"
 layout_mode = 2
 text = "Load game"
 
+[node name="dev_room" type="Button" parent="ButtonManager/VBoxContainer"]
+layout_mode = 2
+text = "Dev room"
+
 [node name="quit" type="Button" parent="ButtonManager/VBoxContainer"]
 layout_mode = 2
 text = "quit"
 
 [connection signal="pressed" from="ButtonManager/VBoxContainer/new_game" to="." method="_on_new_game_pressed"]
 [connection signal="pressed" from="ButtonManager/VBoxContainer/load_game" to="." method="_on_load_game_pressed"]
+[connection signal="pressed" from="ButtonManager/VBoxContainer/dev_room" to="." method="_on_dev_room_pressed"]
 [connection signal="pressed" from="ButtonManager/VBoxContainer/quit" to="." method="_on_quit_pressed"]
