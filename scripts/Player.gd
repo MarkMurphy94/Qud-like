@@ -1274,7 +1274,9 @@ func _interact_with_npc(npc: NPC) -> void:
 
 func _start_dialogic_conversation(npc: NPC) -> void:
 	"""Start a Dialogic timeline based on NPC properties"""
-	# Determine which timeline to use based on NPC type, faction, or name
+	# Counted before the timeline is picked, so a quest stage that this very
+	# conversation completes (a delivery, a turn-in) is the one that plays.
+	QuestManager.on_talked_to(npc)
 	var timeline_name = _get_timeline_for_npc(npc)
 	
 	if timeline_name == "":
@@ -1288,8 +1290,6 @@ func _start_dialogic_conversation(npc: NPC) -> void:
 	# Dialogic.VAR.npc_faction = npc.faction
 	# Dialogic.VAR.can_trade = npc.can_trade
 	
-	# Before the timeline, so its conditions see the conversation already counted.
-	QuestManager.on_talked_to(npc)
 	Dialogic.start(timeline_name)
 
 	# Connect to timeline end signal
@@ -1301,8 +1301,10 @@ func _start_dialogic_conversation(npc: NPC) -> void:
 
 func _get_timeline_for_npc(npc: NPC) -> String:
 	"""Determine which Dialogic timeline to use for this NPC"""
-	# Priority: specific NPC name > NPC variant > NPC type > faction > role > default
-	
+	# Priority: quest conversation > dialogue_timeline > name > variant > type > faction > role > default
+	var quest_timeline := QuestManager.dialogue_for(npc)
+	if quest_timeline != "":
+		return quest_timeline
 	if npc.dialogue_timeline != "":
 		return npc.dialogue_timeline
 	# Check if NPC has a custom timeline specified

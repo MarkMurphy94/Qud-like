@@ -61,7 +61,17 @@ static func validate(quest: QuestData, known: Dictionary) -> Array[String]:
 			problems.append("empty reward slot")
 		elif reward.type in [QuestReward.Type.ITEM, QuestReward.Type.FLAG] and reward.reward_id.is_empty():
 			problems.append("reward with no reward_id")
+	for npc_id in quest.dialogue:
+		for stage in quest.dialogue[npc_id]:
+			if not is_dialogue_stage(quest, stage):
+				problems.append("dialogue for '%s' has unknown stage '%s'" % [npc_id, stage])
+			elif not ResourceLoader.exists(quest.dialogue[npc_id][stage]):
+				problems.append("dialogue timeline %s is missing" % quest.dialogue[npc_id][stage])
 	return problems
+
+
+static func is_dialogue_stage(quest: QuestData, stage: String) -> bool:
+	return stage in QuestData.DIALOGUE_STAGES or quest.get_objective(stage) != null
 
 
 static func _collect(dir: String, out: Array[QuestData]) -> void:

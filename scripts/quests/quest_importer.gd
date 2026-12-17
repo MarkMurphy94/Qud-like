@@ -6,17 +6,21 @@ extends RefCounted
 ## Markdown, laid out like quest_drafts/_TEMPLATE.md) into a QuestData resource.
 ##
 ## Layout: "# Title", then "key: value" lines, then "## Description",
-## "## Objectives" and "## Rewards" sections, the last two as pipe tables. Any
-## other "##" section (notes, dialogue drafts) is ignored. Keys and column
-## names are case-insensitive, and spaces count as underscores, so
-## "Turn in:" == "turn_in:". Lists are comma-separated.
+## "## Objectives" and "## Rewards" sections, the last two as pipe tables, and
+## "## Dialogue", whose "### npc_id | stage" blocks are Dialogic timeline text.
+## Any other "##" section (notes) is ignored. Keys and column names are
+## case-insensitive, and spaces count as underscores, so "Turn in:" ==
+## "turn_in:". Lists are comma-separated.
 
 const DRAFT_DIR := "res://quest_drafts/"
+## Each quest's conversations are written to <TIMELINE_DIR>/<quest id>/.
+const TIMELINE_DIR := "res://dialogic/timelines/quests/"
 
 const _TRUE_WORDS := ["yes", "y", "true", "x", "1", "✓", "✔", "✅", "[x]"]
 
 
-## { "quest": QuestData or null, "errors": Array[String] }
+## { "quest": QuestData, "errors": Array[String],
+##   "dialogue": { npc_id: { stage: timeline text } } }
 static func parse(text: String) -> Dictionary:
 	var errors: Array[String] = []
 	var quest := QuestData.new()
@@ -25,9 +29,18 @@ static func parse(text: String) -> Dictionary:
 	var tables := {"objectives": [], "rewards": []}
 	var section := ""
 	var table_columns: Array[String] = []
+	var dialogue_lines := {}
+	var dialogue_key: Array = []
+	var in_fence := false
 
 	for raw_line in text.replace("\r", "").split("\n"):
 		var line := raw_line.strip_edges()
+		if section == "dialogue" and line.begins_with("```"):
+			in_fence = not in_fence
+			continue
+		if in_fence:
+			_add_dialogue_line(dialogue_lines, dialogue_key, raw_line, true)
+			continue
 		if line.begins_with("# ") and quest.title.is_empty():
 			quest.title = _clean(line.substr(2))
 			continue
@@ -54,6 +67,17 @@ static func parse(text: String) -> Dictionary:
 					for i in mini(cells.size(), table_columns.size()):
 						row[table_columns[i]] = cells[i]
 					tables[section].append(row)
+			"dialogue":
+				if line.begins_with("### "):
+					var parts := line.substr(4).split("|")
+					if parts.size() != 2:
+						errors.append("dialogue heading '%s' should read 'npc_id | stage'" % _clean(line.substr(4)))
+						dialogue_key = []
+						continue
+					dialogue_key = [_clean(parts[0]), _key(parts[1])]
+					(dialogue_lines.get_or_add(dialogue_key[0], {}) as Dictionary).get_or_add(dialogue_key[1], [])
+				else:
+					_add_dialogue_line(dialogue_lines, dialogue_key, raw_line, false)
 
 	quest.id = fields.get("id", "")
 	if fields.get("category", "") != "":
@@ -77,7 +101,8 @@ static func parse(text: String) -> Dictionary:
 			quest.rewards.append(reward)
 	if quest.title.is_empty():
 		quest.title = quest.id.capitalize()
-	return {"quest": quest, "errors": errors}
+	var dialogue := _build_dialogue(quest, dialogue_lines, errors)
+	return {"quest": quest, "errors": errors, "dialogue": dialogue}
 
 
 ## Imports every .md in `draft_dir` (skipping names that start with "_") into
@@ -86,6 +111,7 @@ static func parse(text: String) -> Dictionary:
 static func import_folder(draft_dir: String = DRAFT_DIR, out_dir: String = QuestLibrary.QUEST_DIR) -> Array[String]:
 	var report: Array[String] = []
 	var parsed: Array[QuestData] = []
+	var dialogue_by_id := {}
 	var failed := false
 	var dir := DirAccess.open(draft_dir)
 	if dir == null:
@@ -104,6 +130,7 @@ static func import_folder(draft_dir: String = DRAFT_DIR, out_dir: String = Quest
 				errors.append("id '%s' is used by another draft" % quest.id)
 		if errors.is_empty():
 			parsed.append(quest)
+			dialogue_by_id[quest.id] = result["dialogue"]
 		else:
 			failed = true
 			report.append("%s: %s" % [file_name, "; ".join(PackedStringArray(errors))])
@@ -121,6 +148,9 @@ static func import_folder(draft_dir: String = DRAFT_DIR, out_dir: String = Quest
 		return report
 
 	for quest in parsed:
+		var written := _write_dialogue(quest, dialogue_by_id[quest.id])
+		if written > 0:
+			report.append("%s: %d conversation(s) -> %s" % [quest.id, written, TIMELINE_DIR.path_join(quest.id)])
 		var path := out_dir.path_join(quest.id + ".tres")
 		quest.take_over_path(path)
 		var err := ResourceSaver.save(quest, path)
@@ -128,6 +158,109 @@ static func import_folder(draft_dir: String = DRAFT_DIR, out_dir: String = Quest
 	if parsed.is_empty():
 		report.append("No drafts found in %s" % draft_dir)
 	return report
+
+
+## Indentation becomes tabs (Dialogic nests choices by tab; Notion exports
+## nested bullets as spaces). Blank lines are dropped.
+static func _add_dialogue_line(lines: Dictionary, key: Array, raw_line: String, fenced: bool) -> void:
+	if key.is_empty():
+		return
+	var content := raw_line.strip_edges()
+	if content.is_empty():
+		return
+	if not fenced:
+		content = _unescape(content)
+	var columns := 0
+	for c in raw_line:
+		if c == "\t":
+			columns += 4
+		elif c == " ":
+			columns += 1
+		else:
+			break
+	lines[key[0]][key[1]].append("\t".repeat((columns + 2) / 4) + content)
+
+
+## Checks each conversation, expands the shorthand quest events and returns
+## { npc_id: { stage: timeline text } }.
+static func _build_dialogue(quest: QuestData, lines: Dictionary, errors: Array[String]) -> Dictionary:
+	var out := {}
+	for npc_id: String in lines:
+		for stage: String in lines[npc_id]:
+			var label := "dialogue '%s | %s'" % [npc_id, stage]
+			if npc_id.is_empty():
+				errors.append("%s has no npc_id" % label)
+				continue
+			if not QuestLibrary.is_dialogue_stage(quest, stage):
+				errors.append("%s: stage must be an objective id or one of %s" % [label, ", ".join(PackedStringArray(QuestData.DIALOGUE_STAGES))])
+				continue
+			var body: Array[String] = []
+			for line: String in lines[npc_id][stage]:
+				body.append(_expand_shorthand(line, quest.id))
+			if body.is_empty():
+				errors.append("%s is empty" % label)
+				continue
+			var text := "\n".join(PackedStringArray(body))
+			if stage == "offer" and not ('[quest id="%s"' % quest.id in text or 'action="start"' in text):
+				errors.append("%s never starts the quest: add [start] where the player accepts" % label)
+			if stage == "turn_in" and not 'action="complete"' in text:
+				text += '\n[quest action="complete" id="%s"]' % quest.id
+			(out.get_or_add(npc_id, {}) as Dictionary)[stage] = text + "\n"
+	return out
+
+
+## [start], [complete], [fail], [progress <objective> <n>] and [done <objective>]
+## stand for the full Quest event on this quest.
+static func _expand_shorthand(line: String, quest_id: String) -> String:
+	var indent := line.substr(0, line.length() - line.strip_edges(true, false).length())
+	var content := line.strip_edges()
+	var regex := RegEx.create_from_string("^\\[(start|complete|fail|progress|done)(?:\\s+(\\w+))?(?:\\s+(\\d+))?\\]$")
+	var found := regex.search(content)
+	if found == null:
+		return line
+	match found.get_string(1):
+		"start":
+			return indent + '[quest id="%s"]' % quest_id
+		"complete":
+			return indent + '[quest action="complete" id="%s"]' % quest_id
+		"fail":
+			return indent + '[quest action="fail" id="%s"]' % quest_id
+		"progress":
+			var amount := found.get_string(3) if found.get_string(3) != "" else "1"
+			return indent + '[quest action="progress" id="%s" objective="%s" amount="%s"]' % [quest_id, found.get_string(2), amount]
+		"done":
+			return indent + '[quest action="objective_done" id="%s" objective="%s"]' % [quest_id, found.get_string(2)]
+	return line
+
+
+## Replaces the quest's generated timelines and points quest.dialogue at them.
+static func _write_dialogue(quest: QuestData, dialogue: Dictionary) -> int:
+	var folder := TIMELINE_DIR.path_join(quest.id)
+	if DirAccess.dir_exists_absolute(folder):
+		for old_file in DirAccess.get_files_at(folder):
+			if old_file.ends_with(".dtl") or old_file.ends_with(".dtl.uid"):
+				DirAccess.remove_absolute(folder.path_join(old_file))
+	quest.dialogue = {}
+	var written := 0
+	for npc_id: String in dialogue:
+		for stage: String in dialogue[npc_id]:
+			DirAccess.make_dir_recursive_absolute(folder)
+			var path := folder.path_join("%s__%s.dtl" % [npc_id.validate_filename(), stage])
+			var file := FileAccess.open(path, FileAccess.WRITE)
+			if file == null:
+				push_error("[QuestImporter] Can't write %s (%s)" % [path, error_string(FileAccess.get_open_error())])
+				continue
+			file.store_string(dialogue[npc_id][stage])
+			file.close()
+			(quest.dialogue.get_or_add(npc_id, {}) as Dictionary)[stage] = path
+			written += 1
+	return written
+
+
+static func _unescape(value: String) -> String:
+	for escaped in ["\\[", "\\]", "\\_", "\\*", "\\-", "\\#", "\\>", "\\!", "\\(", "\\)", "\\{", "\\}"]:
+		value = value.replace(escaped, escaped.substr(1))
+	return value.replace("**", "")
 
 
 static func _objective(row: Dictionary, errors: Array[String]) -> QuestObjective:

@@ -38,6 +38,7 @@ func _ready() -> void:
 	_check_time_limit()
 	_check_round_trip()
 	_check_importer()
+	_check_dialogue()
 
 	QuestManager.inventory_override = null
 	QuestManager.quests = _saved_quests
@@ -281,6 +282,56 @@ func _check_importer() -> void:
 	_expect(odd["quest"].turn_in_id == "elder" and odd["quest"].title == "Odd", "keys are case- and space-insensitive")
 	_expect(odd["quest"].objectives.size() == 2 and odd["quest"].objectives[0].required_count == 2, "Notion-style table read")
 	_expect((odd["errors"] as Array).size() == 2, "unknown type and bad count reported (%s)" % [odd["errors"]])
+
+	var talk: Dictionary = result["dialogue"]
+	_expect(talk.has("groff") and talk.has("rogsby"), "dialogue blocks read per NPC")
+	_expect(talk.get("groff", {}).keys().size() == 4 and talk.get("rogsby", {}).has("deliver"), "dialogue stages read")
+	var offer: String = talk.get("groff", {}).get("offer", "")
+	_expect('\t\t[quest id="deliver_to_rogsby"]' in offer, "[start] expands inside its choice, indentation kept")
+	_expect('[quest action="complete" id="deliver_to_rogsby"]' in talk.get("groff", {}).get("turn_in", ""), "turn_in gets [complete] when it has none")
+
+	var notion_talk := "ID: talky\n## Objectives\n| id | type | target |\n|---|---|---|\n| ask | persuade | elder |\n## Dialogue\n### elder | ask\nElder: Why should I?\n\\- Because.\n    \\[done ask\\]\n### elder | offer\nElder: No start here.\n### elder | nonsense\nElder: Hm.\n"
+	var parsed_talk := QuestImporter.parse(notion_talk)
+	var ask: String = parsed_talk["dialogue"].get("elder", {}).get("ask", "")
+	_expect('- Because.\n\t[quest action="objective_done" id="talky" objective="ask"]' in ask, "Notion escapes and space indents become Dialogic text (%s)" % ask)
+	_expect((parsed_talk["errors"] as Array).size() == 2, "offer without [start] and unknown stage reported (%s)" % [parsed_talk["errors"]])
+
+
+func _check_dialogue() -> void:
+	var first := _objective("first", QuestObjective.Type.CUSTOM)
+	var second := _objective("second", QuestObjective.Type.CUSTOM)
+	second.requires = ["first"]
+	var quest := _quest("chatty", [first, second])
+	quest.giver_id = "giver"
+	quest.dialogue = {
+		"giver": {"offer": "offer.dtl", "active": "active.dtl", "turn_in": "turn_in.dtl", "completed": "done.dtl"},
+		"target": {"first": "first.dtl", "second": "second.dtl"},
+	}
+	var other := _quest("other", [_objective("a", QuestObjective.Type.CUSTOM)])
+	other.dialogue = {"giver": {"active": "other_active.dtl"}}
+	_use([quest, other])
+	var giver := _npc("giver")
+	var target := _npc("target")
+	var stranger := _npc("stranger")
+
+	_expect(QuestManager.dialogue_for(giver) == "offer.dtl", "offer plays before the quest starts")
+	_expect(QuestManager.dialogue_for(target) == "", "no stage yet for the target")
+	_expect(QuestManager.dialogue_for(stranger) == "", "NPC with no quest dialogue falls back")
+	QuestManager.start("chatty")
+	_expect(QuestManager.dialogue_for(giver) == "active.dtl", "active plays while in progress")
+	_expect(QuestManager.dialogue_for(target) == "first.dtl", "open objective plays for its target")
+	QuestManager.progress("chatty", "first")
+	_expect(QuestManager.dialogue_for(target) == "second.dtl", "the unfinished objective outranks the finished one")
+	QuestManager.start("other")
+	_expect(QuestManager.dialogue_for(giver) == "other_active.dtl", "equal stages go to the most recent quest")
+	QuestManager.progress("chatty", "second")
+	_expect(QuestManager.dialogue_for(giver) == "turn_in.dtl", "turn_in outranks another quest's active")
+	QuestManager.complete("chatty")
+	_expect(QuestManager.dialogue_for(giver) == "other_active.dtl", "completed ranks below active")
+	QuestManager.complete("other")
+	_expect(QuestManager.dialogue_for(giver) == "done.dtl", "completed plays once nothing else does")
+	for npc in [giver, target, stranger]:
+		npc.free()
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────

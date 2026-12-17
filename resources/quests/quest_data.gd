@@ -31,6 +31,15 @@ enum State { INACTIVE, ACTIVE, UNKNOWN, KNOWN, COMPLETED, FAILED, UNAVAILABLE }
 ## Fails this many game hours after starting; 0 = no limit.
 @export var time_limit_hours: int = 0
 
+## Conversations written with the quest: npc_id -> { stage -> Dialogic timeline
+## path }. A stage is one of DIALOGUE_STAGES or an objective id. Written by
+## QuestImporter; QuestManager.dialogue_for() picks which one an NPC plays.
+@export var dialogue: Dictionary = {}
+
+## Quest-wide stages, most urgent first. Objective stages rank between
+## "turn_in" and "active".
+const DIALOGUE_STAGES: Array[String] = ["turn_in", "active", "offer", "failed", "completed"]
+
 
 func get_objective(objective_id: String) -> QuestObjective:
 	for objective in objectives:

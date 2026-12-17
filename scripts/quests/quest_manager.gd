@@ -154,6 +154,55 @@ func quests_for_npc(npc: Node) -> Dictionary:
 	return result
 
 
+## The quest conversation `npc` should play right now, as a timeline path, or ""
+## to fall back on the NPC's own timeline. Each quest offers at most one stage:
+## turn_in, then an unfinished objective, then a finished one, then active,
+## offer, failed, completed. Across quests the more urgent stage wins, then the
+## more recently started quest.
+func dialogue_for(npc: Node) -> String:
+	var npc_id := str(npc.get("npc_id")) if npc else ""
+	var best_path := ""
+	var best_rank := 999
+	var best_order := -1
+	for quest: QuestData in quests.values():
+		var stages: Dictionary = quest.dialogue.get(npc_id, {})
+		if stages.is_empty():
+			continue
+		var pick := _dialogue_stage(quest, stages)
+		if pick.is_empty():
+			continue
+		var order := int(_progress.get(quest.id, {}).get("order", 0))
+		if pick["rank"] < best_rank or (pick["rank"] == best_rank and order > best_order):
+			best_rank = pick["rank"]
+			best_order = order
+			best_path = stages[pick["stage"]]
+	return best_path
+
+
+## { "stage", "rank" } of the most urgent stage in `stages` that applies now.
+func _dialogue_stage(quest: QuestData, stages: Dictionary) -> Dictionary:
+	var candidates: Array = []
+	if is_active(quest.id):
+		if ready_to_turn_in(quest.id):
+			candidates.append(["turn_in", 0])
+		for i in range(quest.objectives.size() - 1, -1, -1):
+			var objective := quest.objectives[i]
+			if objective_unlocked(quest.id, objective.id):
+				candidates.append([objective.id, 2 if objective_done(quest.id, objective.id) else 1])
+		candidates.append(["active", 3])
+	elif can_start(quest.id):
+		candidates.append(["offer", 4])
+	if is_failed(quest.id):
+		candidates.append(["failed", 5])
+	if is_completed(quest.id):
+		candidates.append(["completed", 6])
+	candidates.sort_custom(func(a, b): return a[1] < b[1])
+	for candidate in candidates:
+		if stages.has(candidate[0]):
+			return {"stage": candidate[0], "rank": candidate[1]}
+	return {}
+
+
 # ─── Actions (the Dialogic Quest event calls these) ───────────────────────────
 
 func start(quest_id: String) -> bool:
