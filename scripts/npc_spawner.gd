@@ -160,7 +160,9 @@ func _free_tile_near(near: Vector2i) -> Vector2i:
 func populate_local_map(metadata, area_place: Place) -> void:
 	set_area_metadata(metadata)
 	place = area_place
-	if _has_settlement():
+	if place and place.has_tag("place.castle") and _map and _map.castle_layout:
+		spawn_castle_npcs()
+	elif _has_settlement():
 		settlement_data = _map.map_template if _map else null
 		spawn_settlement_npcs()
 	else:
@@ -249,6 +251,136 @@ func spawn_settlement_npcs(density_override: int = -1) -> void:
 			var npc := _spawn_npc(npc_type, world_pos, "", npc_id)
 			npc.set_locations(world_pos)
 			spawned_npcs.append(npc)
+
+
+# ─── Castle spawning ───────────────────────────────────────────────────────────
+
+## Ruler ranks, smallest first. A castle's side ranges (0-2) plus a coin toss
+## pick the rank, so a lone keep holds a baron or lord and a full castle a duke
+## or king.
+const CASTLE_RULERS := [
+	{"variant": "baron", "title": "Baron", "consort_title": "Baroness"},
+	{"variant": "lord", "title": "Lord", "consort_title": "Lady"},
+	{"variant": "duke", "title": "Duke", "consort_title": "Duchess"},
+	{"variant": "king", "title": "King", "consort_title": "Queen"},
+]
+const CASTLE_GUARD_VARIANTS := ["default", "swordsman", "halberdier", "archer", "royal_guard"]
+
+## Everyone besides the ruling couple. Zones: "castle" wanders everywhere inside
+## the walls, "courtyard" keeps to the paved yard, "inner_patrol" and
+## "outer_patrol" walk the lanes either side of the curtain wall. `title`
+## prefixes the generated name.
+const CASTLE_HOUSEHOLD := [
+	{"key": "advisor", "type": MainGameState.NpcType.NOBLE, "variants": ["scholar"], "count": Vector2i(1, 2), "zone": "castle", "title": "Advisor"},
+	{"key": "lady", "type": MainGameState.NpcType.NOBLE, "variants": ["lady"], "count": Vector2i(2, 3), "zone": "castle", "title": "Lady"},
+	{"key": "lieutenant", "type": MainGameState.NpcType.SOLDIER, "variants": ["knight"], "count": Vector2i(1, 1), "zone": "castle", "title": "Lieutenant"},
+	{"key": "clergy", "type": MainGameState.NpcType.CLERGY, "variants": ["priest", "priestess"], "count": Vector2i(2, 3), "zone": "castle", "title": ""},
+	{"key": "smith", "type": MainGameState.NpcType.PEASANT, "variants": ["blacksmith"], "count": Vector2i(1, 1), "zone": "courtyard", "title": ""},
+	{"key": "guard_in", "type": MainGameState.NpcType.SOLDIER, "variants": CASTLE_GUARD_VARIANTS, "count": Vector2i(2, 3), "zone": "inner_patrol", "title": ""},
+	{"key": "guard_out", "type": MainGameState.NpcType.SOLDIER, "variants": CASTLE_GUARD_VARIANTS, "count": Vector2i(2, 3), "zone": "outer_patrol", "title": ""},
+]
+
+
+## The ruler and consort, their retinue, clergy, a smith and the guard. Same
+## castle, same people: everything rolls from the place id and tile seed, and
+## each NPC's id is its slot (`<place>/castle.<key>.<n>`), so names and
+## belongings come back too. Everyone of a lawful role takes the province's
+## ruling faction (see _spawn_npc).
+func spawn_castle_npcs() -> void:
+	clear()
+	var layout: CastleGenerator = _map.castle_layout
+	rng.seed = hash([place.place_id, place.tile_seed, "castle_household"])
+	var zones := _castle_zones(layout)
+
+	var rank := clampi(layout.buildings.size() - 1 + rng.randi_range(0, 1), 0, CASTLE_RULERS.size() - 1)
+	var ruler: Dictionary = CASTLE_RULERS[rank]
+	_spawn_castle_npc("ruler", 0, MainGameState.NpcType.NOBLE, ruler["variant"], ruler["title"], "hall", zones)
+	_spawn_castle_npc("consort", 0, MainGameState.NpcType.NOBLE, "queen_duchess", ruler["consort_title"], "castle", zones)
+	for row: Dictionary in CASTLE_HOUSEHOLD:
+		var count := rng.randi_range(row["count"].x, row["count"].y)
+		for i in count:
+			var variants: Array = row["variants"]
+			var variant: String = variants[rng.randi() % variants.size()]
+			_spawn_castle_npc(row["key"], i, row["type"], variant, row["title"], row["zone"], zones, i, count)
+
+
+## zone name -> walkable cells. Patrol zones hold their ring, in order.
+func _castle_zones(layout: CastleGenerator) -> Dictionary:
+	var rooms := layout.rooms_in(0)
+	var inside := layout.inner_cells()
+	var courtyard: Array[Vector2i] = _map.castle_courtyard.duplicate()
+	if courtyard.is_empty():
+		# A courtyard clipped away entirely: the yard just inside the gate.
+		var gate: Vector2i = layout.gate[layout.gate.size() / 2]
+		for cell in inside:
+			if layout.get_cell(cell) == CastleGenerator.YARD and (cell - gate).length() <= 4.0:
+				courtyard.append(cell)
+	var hall: Array = rooms[0] if not rooms.is_empty() else inside
+	# Chests and other props stand on some of these cells; nobody should aim for one.
+	return {
+		"hall": _walkable_only(hall),
+		"castle": _walkable_only(inside),
+		"courtyard": _walkable_only(courtyard),
+		"inner_patrol": _map.castle_patrol_ring(true),
+		"outer_patrol": _map.castle_patrol_ring(false),
+	}
+
+
+func _walkable_only(cells: Array) -> Array:
+	return cells.filter(func(cell: Vector2i) -> bool: return _map.is_walkable(cell))
+
+
+func _spawn_castle_npc(key: String, index: int, npc_type: MainGameState.NpcType, variant: String,
+		title: String, zone: String, zones: Dictionary, order: int = 0, of: int = 1) -> NPC:
+	var cells: Array = zones[zone]
+	if cells.is_empty():
+		cells = zones["castle"]
+	var patrol := zone.ends_with("_patrol")
+	var tile: Vector2i
+	if patrol:
+		# Spread the watch evenly round the lane.
+		tile = cells[(cells.size() * order / maxi(of, 1)) % cells.size()]
+	else:
+		tile = cells[rng.randi() % cells.size()]
+	if not _map.is_walkable(tile) or TurnManager.is_tile_occupied(tile):
+		tile = _free_tile_near(tile)
+	var world_pos := _map.tile_to_world(tile)
+	var npc := _spawn_npc(npc_type, world_pos, variant, "%s/castle.%s.%d" % [place.place_id, key, index])
+	if title != "":
+		npc.npc_name = title if npc.npc_name.is_empty() else "%s %s" % [title, npc.npc_name]
+	npc.set_locations(world_pos)
+	npc.use_routes = true
+	if patrol:
+		var corners := _ring_corners(cells)
+		if order % 2 == 1:
+			corners.reverse()
+		npc.patrol_route = corners
+		npc.set_schedule({0: {"state": NPC.NPCState.PATROL, "location": "post", "duration": 24}})
+	else:
+		npc.wander_cells.assign(cells)
+		if zone != "castle":
+			npc.confine_to(_bounding_rect(cells))
+		npc.set_schedule({0: {"state": NPC.NPCState.WANDER, "location": "post", "duration": 24}})
+	spawned_npcs.append(npc)
+	return npc
+
+
+## The four corners of a castle_patrol_ring, in its clockwise order.
+func _ring_corners(ring: Array) -> Array[Vector2i]:
+	var rect := _bounding_rect(ring)
+	return [rect.position, Vector2i(rect.end.x - 1, rect.position.y),
+		rect.end - Vector2i.ONE, Vector2i(rect.position.x, rect.end.y - 1)]
+
+
+func _bounding_rect(cells: Array) -> Rect2i:
+	if cells.is_empty():
+		return Rect2i()
+	var low: Vector2i = cells[0]
+	var high: Vector2i = cells[0]
+	for cell: Vector2i in cells:
+		low = low.min(cell)
+		high = high.max(cell)
+	return Rect2i(low, high - low + Vector2i.ONE)
 
 
 ## The named residents an authored place lists in MapConfig.important_npcs.

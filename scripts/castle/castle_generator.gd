@@ -97,6 +97,46 @@ static func is_walkable(cell: int) -> bool:
 	return cell != WALL
 
 
+## The rooms of building `index`: each a connected run of FLOOR cells (doors
+## divide rooms), largest first, so rooms_in(0)[0] is the keep's great hall.
+func rooms_in(index: int) -> Array:
+	var rooms: Array = []
+	if index < 0 or index >= buildings.size():
+		return rooms
+	var rect := buildings[index].grow(-1)
+	var seen := {}
+	for y in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			var start := Vector2i(x, y)
+			if seen.has(start) or get_cell(start) != FLOOR:
+				continue
+			var room: Array[Vector2i] = []
+			var stack: Array[Vector2i] = [start]
+			seen[start] = true
+			while not stack.is_empty():
+				var cell: Vector2i = stack.pop_back()
+				room.append(cell)
+				for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+					var next := cell + step
+					if rect.has_point(next) and not seen.has(next) and get_cell(next) == FLOOR:
+						seen[next] = true
+						stack.append(next)
+			rooms.append(room)
+	rooms.sort_custom(func(a: Array, b: Array) -> bool: return a.size() > b.size())
+	return rooms
+
+
+## Every walkable cell inside the curtain wall: yard, floors and doors.
+func inner_cells() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for y in range(curtain.position.y + 1, curtain.end.y - 1):
+		for x in range(curtain.position.x + 1, curtain.end.x - 1):
+			var cell := Vector2i(x, y)
+			if get_cell(cell) != WALL and get_cell(cell) != VOID:
+				out.append(cell)
+	return out
+
+
 func to_ascii() -> String:
 	var lines := PackedStringArray()
 	for y in size.y:

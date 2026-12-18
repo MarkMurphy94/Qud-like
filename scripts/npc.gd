@@ -174,6 +174,22 @@ var map_bounds: Rect2i = Rect2i()
 ## How long violence keeps a keeper away from its post, in turns.
 const CONFINEMENT_ALARM_TURNS := 20
 
+# === ROUTES / PATROLS ===
+## Walk A* routes (Player.find_route) instead of stepping greedily, so rooms and
+## doors don't trap the NPC. Set by NPCSpawner for castle folk.
+var use_routes: bool = false
+## When set, wander targets are drawn from these tiles — a zone's real floor
+## rather than a rect that may be mostly wall.
+var wander_cells: Array[Vector2i] = []
+## Waypoints a PATROL walks in order, looping.
+var patrol_route: Array[Vector2i] = []
+var _patrol_index: int = 0
+var _route: Array[Vector2i] = []
+var _route_goal: Vector2i = Vector2i(-1, -1)
+var _blocked_turns: int = 0
+## Failed steps before a route is recomputed or a target given up on.
+const ROUTE_PATIENCE := 3
+
 # === SCHEDULE AND ROUTINES ===
 var schedule: Dictionary = {
 	# Format: hour -> activity
@@ -495,6 +511,13 @@ static func _build_profiles() -> Dictionary:
 			"sprite_atlas_coords": NPC_TILES["queen_duchess"],
 			"role": "NOBLE",
 			"stats": {"strength": 8, "agility": 8, "intelligence": 14, "endurance": 10, "charisma": 14}
+		},
+		# A lady-in-waiting. Shares the queen's art until she has her own.
+		"lady": {
+			"move_speed": 42.0,
+			"sprite_atlas_coords": NPC_TILES["queen_duchess"],
+			"role": "NOBLE",
+			"stats": {"strength": 8, "agility": 8, "intelligence": 13, "endurance": 9, "charisma": 13}
 		},
 		"lord": {
 			"move_speed": 36.0,
@@ -2444,6 +2467,9 @@ func _enter_state(s: int):
 	match s:
 		NPCState.WANDER:
 			_choose_new_wander_target()
+		NPCState.PATROL:
+			_patrol_index = _nearest_patrol_index()
+			_blocked_turns = 0
 		NPCState.FLEE:
 			flee_turns = 6
 		NPCState.SLEEP, NPCState.EAT, NPCState.IDLE:
@@ -2536,17 +2562,17 @@ func _execute_state() -> int:
 			# Idling some turns makes crowds look alive instead of frantic.
 			if rng.randf() < 0.35:
 				return TurnManager.TICKS_PER_ACTION
-			_step_towards(target_position)
+			if not _move_towards(target_position) and _blocked_turns >= ROUTE_PATIENCE:
+				_choose_new_wander_target()
 		NPCState.WORK:
 			if work_position != Vector2.ZERO:
 				target_position = work_position
-				_step_towards(target_position, true)
+				_move_towards(target_position, true)
 		NPCState.SLEEP:
 			target_position = home_position
-			_step_towards(target_position, true)
+			_move_towards(target_position, true)
 		NPCState.PATROL:
-			# Placeholder: treat like wander for now
-			_step_towards(target_position)
+			_patrol_turn()
 		NPCState.COMBAT:
 			return _combat_turn()
 		NPCState.FLEE:
@@ -2595,7 +2621,90 @@ func _step_towards(destination: Vector2, arrive_idle: bool = false) -> bool:
 		return true
 	return _grid_try_move(secondary_dir)
 
+## Like _step_towards, but along an A* route when use_routes is set. A route
+## blocked for ROUTE_PATIENCE turns (someone in the doorway) is recomputed;
+## _blocked_turns tells callers when to give up on the destination instead.
+func _move_towards(destination: Vector2, arrive_idle: bool = false) -> bool:
+	if not use_routes:
+		var moved := _step_towards(destination, arrive_idle)
+		_blocked_turns = 0 if moved else _blocked_turns + 1
+		return moved
+	var goal := Vector2i(destination / tile_size)
+	var here := current_tile()
+	if destination == Vector2.ZERO or here == goal:
+		_route.clear()
+		_blocked_turns = 0
+		if here == goal and arrive_idle:
+			set_state(NPCState.IDLE)
+		return false
+	if goal != _route_goal or _route.is_empty() or _blocked_turns >= ROUTE_PATIENCE:
+		_route = _find_route(goal)
+		_route_goal = goal
+		if _route.is_empty():
+			# No route (or no player to ask): fall back to a greedy step.
+			var moved := _step_towards(destination, arrive_idle)
+			_blocked_turns = 0 if moved else _blocked_turns + 1
+			return moved
+	var step: Vector2i = _route[0] - here
+	if absi(step.x) + absi(step.y) != 1:
+		_route.clear()
+		_blocked_turns += 1
+		return false
+	if _grid_try_move(Vector2(step)):
+		_route.remove_at(0)
+		_blocked_turns = 0
+		return true
+	_blocked_turns += 1
+	return false
+
+
+## Route from here to `goal` as tiles, first step first; empty if unreachable.
+func _find_route(goal: Vector2i) -> Array[Vector2i]:
+	var player: Node = player_reference if is_instance_valid(player_reference) else _find_player()
+	if player == null or not player.has_method("find_route"):
+		return []
+	var tiles: Array[Vector2i] = player.find_route(global_position, tile_centre(goal))
+	if not tiles.is_empty() and tiles[0] == current_tile():
+		tiles.remove_at(0)
+	return tiles
+
+
+func _patrol_turn() -> void:
+	if patrol_route.is_empty():
+		_move_towards(target_position)
+		return
+	var waypoint := patrol_route[_patrol_index % patrol_route.size()]
+	if current_tile() == waypoint or _blocked_turns >= ROUTE_PATIENCE * 2:
+		_patrol_index = (_patrol_index + 1) % patrol_route.size()
+		_blocked_turns = 0
+		waypoint = patrol_route[_patrol_index]
+	target_position = tile_centre(waypoint)
+	_move_towards(target_position)
+
+
+## Start the route at its nearest waypoint, so a guard pulled off it rejoins
+## where it is rather than walking back to the start.
+func _nearest_patrol_index() -> int:
+	var here := current_tile()
+	var best := 0
+	for i in patrol_route.size():
+		if (patrol_route[i] - here).length_squared() < (patrol_route[best] - here).length_squared():
+			best = i
+	return best
+
+
+## Replace the daily routine — `entries` uses the `schedule` format — and
+## switch to whatever it says for the current hour.
+func set_schedule(entries: Dictionary) -> void:
+	schedule = entries
+	_update_schedule(true)
+
+
 func _choose_new_wander_target():
+	_blocked_turns = 0
+	if not wander_cells.is_empty():
+		target_position = tile_centre(wander_cells[rng.randi() % wander_cells.size()])
+		return
 	if is_confined():
 		target_position = tile_centre(Vector2i(
 			rng.randi_range(confinement.position.x, confinement.end.x - 1),

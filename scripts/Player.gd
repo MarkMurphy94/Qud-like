@@ -783,6 +783,15 @@ func cancel_navigation() -> void:
 		path_overlay.clear_nav_destination()
 
 
+## A* route across the current map's walkable tiles, start tile included; empty
+## if unreachable. NPCs with use_routes walk these, so they share the grid the
+## player clicks through.
+func find_route(from_world: Vector2, to_world: Vector2) -> Array[Vector2i]:
+	if path_overlay == null:
+		return []
+	return path_overlay.get_tile_path(from_world, to_world)
+
+
 ## (Re)build the A* grid the overlay routes through. Call after anything that
 ## changes which tiles are walkable.
 func rebuild_nav_grid() -> void:

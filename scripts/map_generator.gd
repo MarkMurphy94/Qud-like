@@ -385,6 +385,12 @@ var building_clear_cells: Dictionary = {}
 ## doors), so clear_around_doors() can keep the way in open.
 var door_cells: Dictionary = {}
 
+## The castle this map was built from (build_castle), or null. NPCSpawner reads
+## its rooms, gate and walls to place the household.
+var castle_layout: CastleGenerator = null
+## The paved courtyard between the gate and the keep, inside the castle.
+var castle_courtyard: Array[Vector2i] = []
+
 ## Buildings standing on the current map, as [{type, pos, size}, …]. Filled by
 ## every route that places them, so NPCSpawner need not know which one ran.
 var map_buildings: Array = []
@@ -452,6 +458,8 @@ func clear_all_layers() -> void:
 	building_clear_cells.clear()
 	door_cells.clear()
 	map_buildings.clear()
+	castle_layout = null
+	castle_courtyard.clear()
 
 func _ready() -> void:
 	# Validate required TileMapLayer nodes
@@ -779,6 +787,7 @@ func build_castle(seed_value: int) -> void:
 	map_template.SEED = seed_value
 	current_map_seed = seed_value
 	var castle := CastleGenerator.generate(seed_value, Vector2i(WIDTH, HEIGHT))
+	castle_layout = castle
 
 	var yard: Array[Vector2i] = []
 	var grass: Array[Vector2i] = []
@@ -805,7 +814,8 @@ func build_castle(seed_value: int) -> void:
 			var c := castle.get_cell(cell)
 			if c == CastleGenerator.YARD or c == CastleGenerator.VOID:
 				road_cells.append(cell)
-	road_cells.append_array(_castle_courtyard_cells(castle, road_top, seed_value))
+	castle_courtyard = _castle_courtyard_cells(castle, road_top, seed_value)
+	road_cells.append_array(castle_courtyard)
 	_paint_surface(road, road_cells, ROAD_SURFACE)
 
 	# Floor under each whole building, walls included, so gaps in the wall art
@@ -853,6 +863,11 @@ func build_castle(seed_value: int) -> void:
 		var c := castle.get_cell(cell)
 		if c != CastleGenerator.YARD and c != CastleGenerator.VOID:
 			terrain_features.erase_cell(cell)
+	for cell in castle_patrol_ring(true) + castle_patrol_ring(false):
+		for layer: TileMapLayer in [foliage, terrain_features]:
+			if _cell_blocks(layer, cell):
+				layer.erase_cell(cell)
+	_place_castle_chests(seed_value)
 
 	for i in castle.buildings.size():
 		var rect := castle.buildings[i]
@@ -860,6 +875,94 @@ func build_castle(seed_value: int) -> void:
 			"type": Structure.StructureType.CASTLE_KEEP if i == 0 else Structure.StructureType.BARRACKS,
 			"pos": rect.position, "size": rect.size, "door": castle.entrances[i]})
 	print("Generated castle (seed %d):\n%s" % [seed_value, castle.to_ascii()])
+
+
+## The lane guards walk: just inside the curtain wall (`inside`), or just
+## outside it. Cells run clockwise from the north-west corner; the lane is kept
+## clear of rocks and trees.
+func castle_patrol_ring(inside: bool) -> Array[Vector2i]:
+	var ring: Array[Vector2i] = []
+	if castle_layout == null:
+		return ring
+	var rect := castle_layout.curtain.grow(-1 if inside else 1)
+	for x in range(rect.position.x, rect.end.x):
+		ring.append(Vector2i(x, rect.position.y))
+	for y in range(rect.position.y + 1, rect.end.y):
+		ring.append(Vector2i(rect.end.x - 1, y))
+	for x in range(rect.end.x - 2, rect.position.x - 1, -1):
+		ring.append(Vector2i(x, rect.end.y - 1))
+	for y in range(rect.end.y - 2, rect.position.y, -1):
+		ring.append(Vector2i(rect.position.x, y))
+	return ring
+
+
+## Chests to stock from the treasury and armoury tables (container.treasury,
+## container.armoury): the treasury in the keep's smallest room beside the
+## hall, the armoury in the first side range — or another keep room when the
+## castle has none.
+const CASTLE_CHESTS_PER_ROOM := 2
+
+func _place_castle_chests(seed_value: int) -> void:
+	var chest := _chest_entry()
+	if chest.is_empty():
+		push_warning("MapGenerator: no container prop in the tile catalog — the castle has no treasury or armoury")
+		return
+	var keep_rooms := castle_layout.rooms_in(0)
+	var spare: Array = keep_rooms.slice(1).filter(func(room: Array) -> bool: return room.size() >= 6)
+	var treasury: Array = spare.pop_back() if not spare.is_empty() else (keep_rooms[0] if not keep_rooms.is_empty() else [])
+	var armoury: Array = []
+	if castle_layout.buildings.size() > 1 and not castle_layout.rooms_in(1).is_empty():
+		armoury = castle_layout.rooms_in(1)[0]
+	elif not spare.is_empty():
+		armoury = spare[0]
+	elif not keep_rooms.is_empty():
+		armoury = keep_rooms[0]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed_value, "castle_chests"])
+	_place_room_chests(treasury, chest, "treasury", "Treasury chest", rng)
+	_place_room_chests(armoury, chest, "armoury", "Armoury chest", rng)
+
+
+func _place_room_chests(room: Array, chest: Dictionary, loot_table: String, label: String, rng: RandomNumberGenerator) -> void:
+	var spots: Array[Vector2i] = []
+	for cell: Vector2i in room:
+		if _chest_spot_ok(cell):
+			spots.append(cell)
+	for i in mini(CASTLE_CHESTS_PER_ROOM, spots.size()):
+		var cell: Vector2i = spots.pop_at(rng.randi() % spots.size())
+		decor_interior.set_cell(cell, chest["source_id"], chest["atlas"])
+		_note_container(cell, chest, "decor_interior")
+		var record: Dictionary = container_cells[cell]
+		record["loot_table"] = loot_table
+		record["locked_chance"] = 0.0
+		record["display_name"] = label
+		# Chests standing side by side would wall a lane off.
+		var apart: Array[Vector2i] = []
+		for other in spots:
+			if maxi(absi(other.x - cell.x), absi(other.y - cell.y)) > 1:
+				apart.append(other)
+		spots = apart
+
+
+## Against a wall, with floor on its other three sides and no door beside it,
+## so a chest there never closes a corridor or a doorway.
+func _chest_spot_ok(cell: Vector2i) -> bool:
+	var walls := 0
+	for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		match castle_layout.get_cell(cell + step):
+			CastleGenerator.WALL:
+				walls += 1
+			CastleGenerator.FLOOR:
+				pass
+			_:
+				return false
+	if walls != 1:
+		return false
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if castle_layout.get_cell(cell + Vector2i(dx, dy)) == CastleGenerator.DOOR:
+				return false
+	return true
 
 
 ## Courtyard size range, in tiles, before it is clipped to the open yard.
@@ -1033,7 +1136,7 @@ func generate_dev_room() -> Vector2i:
 	_paint_surface(road, yard_cells, ROAD_SURFACE)
 
 	var arrival := Vector2i(WIDTH / 2, yard.end.y - 1)
-	var chest := _dev_chest_entry()
+	var chest := _chest_entry()
 	if chest.is_empty():
 		push_warning("MapGenerator: no container prop in the tile catalog — the Dev Room has no chests")
 		return arrival
@@ -1051,8 +1154,8 @@ func generate_dev_room() -> Vector2i:
 	return arrival
 
 ## A catalog prop that is a chest, else any container prop. Walks the whole
-## catalog so the biome and theme filters can't leave the Dev Room without one.
-func _dev_chest_entry() -> Dictionary:
+## catalog so the biome and theme filters can't leave a map without one.
+func _chest_entry() -> Dictionary:
 	var fallback: Dictionary = {}
 	for category in tile_catalog:
 		for tile_type in tile_catalog[category]:
