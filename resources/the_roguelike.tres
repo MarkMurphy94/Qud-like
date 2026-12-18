@@ -21628,6 +21628,7 @@ texture = ExtResource("2_wr38d")
 107:45/0 = 0
 108:45/0 = 0
 14:33/0 = 0
+14:42/0 = 0
 
 [resource]
 physics_layer_0/collision_layer = 1

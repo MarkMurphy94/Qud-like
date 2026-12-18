@@ -792,6 +792,7 @@ static func item_ids() -> Array:
 # pruned at once. A trailing `npc.gd:` note marks coords an NPC profile already
 # references — removing one of those orphans that profile's art.
 const NO_NPC_TILE := Vector2i(-1, -1)
+const BLOOD_SPLATTER := Vector2i(14, 42)
 
 const NPC_TILES := {
 	# ---- medieval_fantasy (cols 4..14) ----

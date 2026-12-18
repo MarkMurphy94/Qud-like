@@ -2472,6 +2472,8 @@ func _enter_state(s: int):
 			_blocked_turns = 0
 		NPCState.FLEE:
 			flee_turns = 6
+		NPCState.DEAD:
+			_show_corpse()
 		NPCState.SLEEP, NPCState.EAT, NPCState.IDLE:
 			velocity = Vector2.ZERO
 		NPCState.WORK:
@@ -2482,6 +2484,26 @@ func _enter_state(s: int):
 			# Ensure we still have a valid target
 			if not is_instance_valid(current_target):
 				current_target = player_reference
+
+## A slain NPC leaves a blood splatter where it fell.
+func _show_corpse() -> void:
+	if npc_sprite == null:
+		return
+	# Finish any step slide, so the blood lands on the tile the body is on.
+	if sprite_node_pos_tween:
+		sprite_node_pos_tween.kill()
+	npc_sprite.global_position = global_position
+	# The faction recolour shader would tint the blood.
+	npc_sprite.material = null
+	npc_sprite.region_enabled = true
+	npc_sprite.region_rect = Rect2(Vector2(Layout.BLOOD_SPLATTER * Layout.TILE_SIZE),
+		Vector2(Layout.TILE_SIZE, Layout.TILE_SIZE))
+	# First among its siblings, so the living NPCs and dropped items stepping
+	# over it are drawn on top.
+	var parent := get_parent()
+	if parent:
+		parent.move_child.call_deferred(self, 0)
+
 
 func _exit_state(_s: int):
 	pass
